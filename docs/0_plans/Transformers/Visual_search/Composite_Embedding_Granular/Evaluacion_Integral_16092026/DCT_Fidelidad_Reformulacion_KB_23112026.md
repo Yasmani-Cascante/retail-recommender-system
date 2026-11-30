@@ -80,7 +80,7 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-34 | **Paginas de la base de conocimiento con contenido de plantilla que contradice a la tienda** [V, Shopify 26/11]: `cancelaciones-y-modificaciones-de-pedidos` dice "cancelacion gratis antes de 1 hora", "modificar hasta 30 minutos", cargo de $2, `pedidos@tutienda.com` y +1 (555) 123-4567, mientras `donde-esta-mi-pedido` dice "antes de 2 horas: gratis" y `orders@ai-shoppings.com`; `preguntas-frecuentes-faq` usa `info@tutienda.com` y +1 (555) 123-4567; `mensaje-de-ayuda-general` (el menu de `unknown`) da WhatsApp +52 55 1234 5678 y `ayuda@tutienda.com`; la politica de privacidad dice "En Tu Tienda". En la bateria llegan a esas paginas 16 preguntas de pedidos (cancelaciones) y 29 (menu) | **Alta**: el cliente recibe plazos contradictorios y contactos que no existen | **Cerrado el 26/11** (7.17): 6 paginas corregidas en es/en/fr y validadas en produccion (6 de 6 sondas) |
 | R-35 | **Las preguntas de cancelacion nunca se reformulan: la puerta de reformulacion no tiene patrones para `account_modifications`** [V, lectura de `kb_contextualizer.py` 26/11]: `has_specific_entities` solo tiene patrones para 7 temas; sin patrones devuelve False y se sirve la pagina entera. "Hice el pedido hace 5 horas, ¿puedo cancelarlo gratis?" recibe toda la pagina de cancelaciones y el cliente debe deducir que ya no es gratis (sondas R-34). En frances se suma R-20 ("annuler" no esta en los patrones de `account_orders`) | Media (la respuesta es correcta pero no contesta a la pregunta concreta) | Registrado; activar la reformulacion aqui expone al error ya medido "5 horas esta dentro de las 2 horas": medir primero en el banco de fidelidad |
 | R-36 | **Un mensaje que empieza con un saludo recibe solo el saludo y su pregunta se ignora** [V, laboratorio 27/11, capa de reglas identica a 00349-88s; pendiente sonda de produccion]: `_detect_greeting` se ejecuta antes que todo lo demas y sus patrones aceptan "hola/hey/hi/hello/buenas/buenos dias..." al PRINCIPIO del mensaje aunque siga una pregunta (el comentario del codigo lo declara: "the greeting wins"). "Hola, ¿cuanto cuesta el envio a Madrid?", "Buenas tardes, quiero unos zapatos negros talla 40" y "Hi, can I return a dress I bought last week?" -> GREETING 0,95 -> plantilla de bienvenida, sin respuesta ni productos. Aparecio en los mensajes "de cliente" de M4 ("hola!! a las zapas q compre se les despego la suela...") | **Alta** (empezar con un saludo es habitual en un chat; afecta a preguntas y a compras) | **Desplegado y validado el 28/11** en `00351-8xn` (7.32, 7.35): el saludo solo gana si el mensaje es solo un saludo; sondas 20 -> 31 de 34, 34/34 como se predijo, 0 empeoran |
-| R-37 | **Preguntas de manchas y cuidado que no llegan a la pagina de cuidado** [V, laboratorio 28/11, 7.35]: en ingles, el patron de compra `\b(take|get)\b` reconoce "get" en "how do i get it out" y la proteccion del detector hibrido impide que sklearn o el LLM lo corrijan (-> productos); en espanol faltan palabras clave de cuidado (mancha, quitar, sacar, desteñir, encoger) y MiniLM decide (-> tallas). En los conjuntos: 3 de 6 consultas de manchas fallan; 26 de 33 preguntas de cuidado aciertan | Media (preguntas de cuidado habituales; el cliente recibe productos o la guia de tallas) | Registrado; opciones a (regla previa de manchas), b (palabras clave + C2c para cuidado) y c ("get"/"take" como verbos genericos) a medir con un conjunto propio congelado |
+| R-37 | **Preguntas de manchas y cuidado que no llegan a la pagina de cuidado** [V, laboratorio 28/11, 7.35]: en ingles, el patron de compra `\b(take|get)\b` reconoce "get" en "how do i get it out" y la proteccion del detector hibrido impide que sklearn o el LLM lo corrijan (-> productos); en espanol faltan palabras clave de cuidado (mancha, quitar, sacar, desteñir, encoger) y MiniLM decide (-> tallas). En los conjuntos: 3 de 6 consultas de manchas fallan; 26 de 33 preguntas de cuidado aciertan | Media (preguntas de cuidado habituales; el cliente recibe productos o la guia de tallas) | Medido y decidido el 30/11 (7.37-7.39): regla previa de manchas (opcion a), 423 -> 429 de 507 sin perdidas; b y c descartadas por perder compras; paquete `r37_paquete.zip` listo para desplegar |
 | R-26 | **El servicio de embeddings usa un modelo que Liquid marca como obsoleto**: `LiquidAI/LFM2-ColBERT-350M` (`colbert_retriever.py` L27); sucesor `LFM2.5-ColBERT-350M` [V, liquid.ai/models]. Los pesos se descargan al construir la imagen (Dockerfile L58) y en ejecucion no hay descarga: no afecta al servicio actual [V]. La proxima construccion de la imagen depende de que Hugging Face siga sirviendo los pesos obsoletos [H] | Baja | Registrado. "Retirar el codigo LFM" (R-8) no incluye esta parte: la fase C de ColBERT esta activa (`LFM_COLBERT_ENABLED=true`) |
 
 Observaciones:
@@ -1676,6 +1676,109 @@ mencionen) antes de elegir entre las opciones a, b y c del registro.
 
 Pendiente: `git push` (lo ejecuta Yasmani).
 
+### 7.36 R-32: por que el modo sombra y la revision del prompt esperan a datos reales (30/11)
+
+Pregunta [Y]: justificar la espera y la diferencia si se hiciera antes.
+- **Modo sombra**: su unico valor es medir T5 (el LLM decide casi todo) sobre la distribucion REAL de mensajes, que
+  nuestros conjuntos no representan (los escribio el laboratorio: reflejan lo que imaginamos que escribe un cliente).
+  Hoy la tienda de demostracion solo recibe nuestras sondas, cuyas etiquetas ya estan medidas: el modo sombra
+  repetiria la medicion del laboratorio a cambio de codigo nuevo en produccion (una tarea en segundo plano por mensaje,
+  logs, datos de clientes enviados al LLM) y de un despliegue. Ademas, para juzgar sus etiquetas hay que anotar a mano
+  mensajes reales: sin mensajes no hay nada que anotar. Hacerlo antes solo adelantaria la infraestructura (apagada),
+  que tambien cuesta mantenimiento y se queda sin probar con datos de verdad.
+- **Revision del prompt**: las 11 descripciones resumen el contenido de las paginas de PRUEBA. Ajustarlas ahora contra
+  esas paginas obliga a volver a medir (6 conjuntos y un despliegue) para dejarlas igual de alineadas que hoy, y esa
+  evidencia caduca el dia en que lleguen las paginas del cliente: el trabajo se haria dos veces. La unica variante
+  util ahora seria escribir descripciones genericas (sin "30 dias" ni "PayPal"), pero tambien exige medir de nuevo y
+  hoy no corrige ningun error medido.
+
+### 7.37 R-37: preguntas de manchas y cuidado - conjunto propio, opciones y criterio (laboratorio, 30/11)
+
+Conjunto congelado ANTES de medir (`r37_cuidado.json`, sha256 `5cf60e4c...`, 22 x es/en/fr = 66): M-01..M-12
+preguntas de cuidado (manchas de vino, cafe, tinta, desodorante, sudor y pasto; encogido, desteñido, ante, lejia,
+arrugas, lona; varias con "get"/"take" en ingles); C-01..C-07 compras de control que mencionan manchas, lavado o
+planchado o usan get/take para comprar ("pantalones antimanchas", "can I get a machine-washable dress in size M?",
+"I'll take the black boots"); O-01..O-03 politicas con "get" ("how do I get a refund?", "can I get free shipping?").
+Se graba en el equipo de Yasmani (`r37_paquete_grabar.zip`: enrutado con el codigo de `00351-8xn` y etiquetas v3).
+
+Opciones (lab `/home/claude/lab/r37/code_*`, base = `code_base` = codigo de `00351-8xn`):
+- **a**: regla previa de manchas en la capa de reglas: palabra de mancha Y accion de quitarla -> cuidado 0,85.
+- **b**: mas palabras clave de cuidado (mancha, stain, quitar, sacar, encoger, desteñir, arrugas, lejia...) y cuidado
+  dentro de C2c (una pregunta de cuidado gana a un "get"/"take" debil). Revierte a proposito la exclusion de cuidado
+  de C2c (R-32 M2), por eso hay que medir las compras.
+- **c**: "get"/"take" como verbos genericos en la proteccion del detector hibrido: sklearn puede corregir la compra.
+- **a+c**.
+
+Criterio fijado antes de medir: se elige la opcion con mas aciertos en `r37_cuidado.json` entre las que no pierden nada
+frente a `00351-8xn` en NINGUNO de los siete conjuntos (seis de R-32 + R-37), en las dos repeticiones de la capa LLM;
+a igualdad, la mas simple (a < b < c < a+c). Si ninguna mejora sin perder: no se cambia nada y se documenta.
+
+### 7.38 R-37: medicion de las opciones a, b, c y a+c (laboratorio, 30/11)
+
+Grabacion en el equipo de Yasmani [V]: `r37_enrutado.jsonl` (codigo de `00351-8xn`, 7 hashes OK, 66 lineas) y
+`r37_v3_llm.jsonl` (132 llamadas, 0 errores, 0 invalidas, p50 872 ms, 0,028 USD). Medicion: `/home/claude/lab/r37/medir_r37.py`
+(arnes con MiniLM grabado + T1/v3 con las etiquetas grabadas; base = codigo de `00351-8xn` por el mismo arnes).
+
+Control del arnes [V]: frente a las rutas del codigo anterior a R-36, la base solo difiere en los mensajes con saludo
+(el cambio de R-36, esperado) y en P-11 en (diferencia conocida, 7.32); en `r37_cuidado` reproduce 65/66 rutas grabadas
+(M-05 es: sklearn da 0,963 en Windows y otra cosa en el laboratorio, como P-11 en; las dos rutas acaban en cuidado).
+
+| Opcion | 6 conjuntos R-32 (420) | r37_cuidado (66) | Total (486) | Perdidas (rep 1 / rep 2) |
+|---|---|---|---|---|
+| base (00351-8xn) | 356 | 53 | 409 | - |
+| a (regla previa de manchas) | 358 | 57 | 415 | 0 / 0 |
+| **b** (palabras clave + C2c) | 358 | 58 | **416** | **0 / 0** |
+| c (get/take genericos) | 357 | 57 | 414 | 1 / 1 (C-03 es -> cuidado) |
+| a+c | 360 | 59 | 418 | 1 / 1 (C-03 es -> cuidado) |
+
+- a gana G-08 es/en, M-01 en, M-06 en y dos en frances (M-03 fr, M-05 fr). b gana G-08 es/en, M-01 en, M-06 en, M-07 en,
+  M-11 en y M-10 es. c y a+c quedan fuera por perder una compra ("¿me puedo llevar un vestido que se lave en lavadora,
+  en talla M?" -> cuidado).
+- Por el criterio de 7.37, **b** (416, 0 perdidas) gana a a (415, 0 perdidas) por una consulta.
+- Siguen mal con b: M-02 en ("got coffee on my shirt, how do i get it out": sin palabra de mancha), M-03 fr y M-05 fr
+  (que a si corrige), M-10 en/fr (lejia sobre algodon -> materiales) y tres compras de control que HOY ya van a
+  cuidado por MiniLM o sklearn (C-03 fr, C-04 es, C-05 en; no las causa ninguna opcion).
+
+**Riesgo encontrado despues de medir** [V, solo capa de reglas]: al escribir las pruebas de b, compras con "get"/"take"
+y un adjetivo de cuidado pasan a cuidado (0,7): "can I get stain-resistant trousers?", "can I get wrinkle-free shirts?",
+"can I get jeans that don't fade?", "can i take the stain-resistant jacket in M?". Con a siguen siendo compras. El primer
+conjunto solo tenia una compra de ese tipo, que no activa la palabra clave ("machine-washable"). No se cambia la
+decision a ojo: se completa la medicion con un segundo conjunto de compras de control (`r37_controles2.json`, 7 x 3,
+sha256 `12da2811...`, congelado antes de medirlo) y se aplica el MISMO criterio (0 perdidas en todos los conjuntos).
+Si b pierde alguna compra, la eleccion pasa a a.
+
+### 7.39 R-37: compras de control 2, decision e implementacion (30/11)
+
+Grabacion [V]: `r37_controles2_enrutado.jsonl` (7 hashes OK, 21 lineas; el arnes reproduce 21/21) y
+`r37_controles2_v3_llm.jsonl` (42 llamadas, 0 errores, 0,009 USD). Medicion en los OCHO conjuntos (507 consultas):
+
+| Opcion | Total (507), rep 1 = rep 2 | r37_cuidado | controles 2 | Perdidas |
+|---|---|---|---|---|
+| base (00351-8xn) | 423 | 53 | 14 | - |
+| **a** | **429** | 57 | 14 | **0** |
+| b | 424 | 58 | 8 | 6 (las compras "can I get stain-resistant / wrinkle-free / jeans that don't fade", "can I take the stain-resistant jacket", "where do I get easy-care linen trousers" y "¿puedo conseguir unos jeans que no se destiñan?" -> cuidado) |
+| c | 427 | 57 | 13 | 2 (C-03 es; "can I get jeans that don't fade?" -> materiales) |
+| a+c | 431 | 59 | 13 | 2 |
+
+**Decision por el criterio de 7.37: a** (la unica con mejora y 0 perdidas). El riesgo visto al escribir las pruebas de
+b era real: 6 compras perdidas en el segundo conjunto de control.
+
+Implementacion (lab `/home/claude/lab/r37/code_a2`) [V]: antes de empaquetar se cerro la expresion de "accion de
+quitar" a una lista de formas verbales (la version medida usaba prefijos sueltos: "sac" encajaba con "sac" = bolso
+en frances y "ot" con "otro"/"other") y se descartan "anti-manchas", "anti-taches", "stain-resistant/proof/repellent".
+La version final (a2) da **las mismas rutas que a en los 8 conjuntos** (comparacion fila a fila) y 429/507, 0 perdidas.
+- `intent_detection.py`: `_CARE_STAIN_WORD_RE`, `_CARE_STAIN_REMOVAL_RE`, `_care_stain_result` y 4 lineas en `detect()`
+  (justo despues del saludo de R-36; confianza 0,85, por encima de 0,8, asi que el detector hibrido no pasa a
+  sklearn/MiniLM).
+- `tests/unit/test_r37_care_stain.py` (31 pruebas): 12 preguntas de manchas es/en/fr -> cuidado; 13 frases que no deben
+  activar la regla (compras antimanchas/stain-resistant, "otra blusa sin manchas", "un sac sans taches"...). Con el
+  codigo anterior fallan 13. Pruebas del area: 190 en verde; `tests/unit` con los mismos 47 fallos previos del entorno.
+- Siguen mal (no son de esta regla): "got coffee on my shirt, how do i get it out" (sin palabra de mancha) y "bleach
+  on a white cotton dress" (-> materiales).
+- Sondas (`sondas_r37.json`, 20): 6 de rescate (G-08 es/en, M-01 en, M-03 fr, M-05 fr, M-06 en), 2 que siguen mal
+  (previstas) y 12 controles (compras con manchas y "get"/"take", cuidado que ya acertaba, "how do I get a refund?").
+  Paquete `r37_paquete.zip`; vuelta atras a `00351-8xn`.
+
 ## 8. Lecciones
 
 - **Un respaldo que pasa a principal necesita la evaluacion del principal**: GPT-4o-mini se eligio como respaldo
@@ -1771,3 +1874,6 @@ Pendiente: `git push` (lo ejecuta Yasmani).
 - **Una regla que falla puede fallar por razones distintas en cada idioma**: "como saco una mancha" (palabra clave que
   falta) y "how do i get a stain out" (verbo de compra demasiado amplio) son la misma pregunta con dos causas. Antes de
   escribir una regla para el sintoma conviene encontrar la causa en cada idioma (R-37).
+- **Escribir las pruebas tambien es evaluar**: el riesgo de la opcion b (compras "can I get stain-resistant trousers?"
+  -> cuidado) aparecio al escribir sus pruebas, no en la medicion; el segundo conjunto de control lo confirmo (6
+  compras perdidas) y cambio la eleccion por el mismo criterio, sin decidir a ojo.
