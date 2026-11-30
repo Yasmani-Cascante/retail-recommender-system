@@ -664,6 +664,53 @@ _POLICY_OR_ACCOUNT_SUB_INTENTS = frozenset({
 })
 
 
+# R-37 (30/11/2026): regla previa de MANCHAS. Una consulta que nombra una mancha Y una accion de quitarla es una
+# pregunta de CUIDADO, aunque contenga verbos que las reglas leen como compra ("how do I GET a stain out") o no tenga
+# ninguna palabra clave de cuidado ("como SACO una MANCHA"). Se exigen las DOS cosas para no capturar compras:
+#   - "pantalones antimanchas", "anti-taches", "stain-resistant/stain-proof trousers" no cuentan como mancha;
+#   - "do you have stain-resistant trousers?" no tiene accion de quitar.
+# Medido en 8 conjuntos (DCT 7.37-7.39): 423 -> 429 de 507 correctas, 0 perdidas (las opciones con palabras clave
+# de cuidado o con "get"/"take" genericos perdian compras como "can I get wrinkle-free shirts?").
+#
+# Palabra de MANCHA (es/en/fr). (?<!anti)(?<!anti-) descarta "anti-manchas"/"anti-taches" (antimanchas ya queda
+# fuera por \b); el lookahead descarta "stain-resistant", "stain proof", "stain repellent".
+_CARE_STAIN_WORD_RE = re.compile(
+    r"(?<!anti)(?<!anti-)\b(manchas?|manchad[oa]s?|manch[oó]|manchaste|stains?|stained|taches?|tach[ée]e?s?|aur[ée]oles?)\b"
+    r"(?!-?\s?(resistant|proof|repellent))",
+    re.IGNORECASE,
+)
+# Accion de QUITAR la mancha. Lista cerrada de formas verbales (no prefijos sueltos: "sac" seria "bolso" en frances y
+# "ot" encajaria con "otro"/"other"):
+#   es: quitar, sacar, eliminar, limpiar (y sus formas y enclíticos: "quitarla", "sacarlo")
+#   en: remove; get/take ... out (hasta 40 caracteres entre medias: "get a red wine stain out")
+#   fr: enlever, oter/ôter, nettoyer, detacher; "ça part" ("est-ce que ça part ?")
+_CARE_STAIN_REMOVAL_RE = re.compile(
+    r"\b(quit(?:ar|arl[oa]s?|o|a|as|an|amos|e|en|é|ó)"
+    r"|sac(?:ar|arl[oa]s?|o|a|as|an|amos|que|quen|qué|ó)"
+    r"|elimin(?:ar|arl[oa]s?|o|a|as|an)"
+    r"|limpi(?:ar|arl[oa]s?|o|as|an|amos)"
+    r"|remov(?:e|es|ed|ing|al)"
+    r"|enlev(?:er|ez|é|ée)|enl[eè]ve(?:nt)?|[oô]ter|[oô]te"
+    r"|nettoy(?:er|ez)|nettoie(?:nt)?|d[ée]tach(?:er|ez|e))\b"
+    r"|\b(get|gets|getting|got|take|takes|taking|took)\b.{0,40}\bout\b"
+    r"|\b(ça|ca)\s+part\b",
+    re.IGNORECASE,
+)
+
+
+def _care_stain_result(query: str):
+    """IntentDetectionResult de cuidado si la consulta es "quitar una mancha" (R-37 a); None si no."""
+    if _CARE_STAIN_WORD_RE.search(query) and _CARE_STAIN_REMOVAL_RE.search(query):
+        return IntentDetectionResult(
+            primary_intent=IntentType.INFORMATIONAL,
+            sub_intent=InformationalSubIntent.PRODUCT_CARE.value,
+            confidence=0.85,
+            reasoning="Stain removal question (R-37): stain word + removal action",
+            matched_patterns=[_CARE_STAIN_WORD_RE.pattern, _CARE_STAIN_REMOVAL_RE.pattern],
+        )
+    return None
+
+
 class RuleBasedIntentDetector:
     """
     Rule-based intent detector.
@@ -758,6 +805,11 @@ class RuleBasedIntentDetector:
         # without any conversational response. Added 24/03/2026 — BUG #3 fix.
 
         greeting_result = self._detect_greeting(query)
+        # R-37 (a): "quitar una mancha" es cuidado antes que cualquier otra regla
+        if greeting_result is None:
+            stain_result = _care_stain_result(query)
+            if stain_result is not None:
+                return stain_result
         if greeting_result is not None:
             self.metrics["informational_detected"] += 1  # reuse counter (no products)
             self._update_avg_confidence(greeting_result.confidence)
