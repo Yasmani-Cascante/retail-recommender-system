@@ -80,7 +80,8 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-34 | **Paginas de la base de conocimiento con contenido de plantilla que contradice a la tienda** [V, Shopify 26/11]: `cancelaciones-y-modificaciones-de-pedidos` dice "cancelacion gratis antes de 1 hora", "modificar hasta 30 minutos", cargo de $2, `pedidos@tutienda.com` y +1 (555) 123-4567, mientras `donde-esta-mi-pedido` dice "antes de 2 horas: gratis" y `orders@ai-shoppings.com`; `preguntas-frecuentes-faq` usa `info@tutienda.com` y +1 (555) 123-4567; `mensaje-de-ayuda-general` (el menu de `unknown`) da WhatsApp +52 55 1234 5678 y `ayuda@tutienda.com`; la politica de privacidad dice "En Tu Tienda". En la bateria llegan a esas paginas 16 preguntas de pedidos (cancelaciones) y 29 (menu) | **Alta**: el cliente recibe plazos contradictorios y contactos que no existen | **Cerrado el 26/11** (7.17): 6 paginas corregidas en es/en/fr y validadas en produccion (6 de 6 sondas) |
 | R-35 | **Las preguntas de cancelacion nunca se reformulan: la puerta de reformulacion no tiene patrones para `account_modifications`** [V, lectura de `kb_contextualizer.py` 26/11]: `has_specific_entities` solo tiene patrones para 7 temas; sin patrones devuelve False y se sirve la pagina entera. "Hice el pedido hace 5 horas, ¿puedo cancelarlo gratis?" recibe toda la pagina de cancelaciones y el cliente debe deducir que ya no es gratis (sondas R-34). En frances se suma R-20 ("annuler" no esta en los patrones de `account_orders`) | Media (la respuesta es correcta pero no contesta a la pregunta concreta) | Registrado; activar la reformulacion aqui expone al error ya medido "5 horas esta dentro de las 2 horas": medir primero en el banco de fidelidad |
 | R-36 | **Un mensaje que empieza con un saludo recibe solo el saludo y su pregunta se ignora** [V, laboratorio 27/11, capa de reglas identica a 00349-88s; pendiente sonda de produccion]: `_detect_greeting` se ejecuta antes que todo lo demas y sus patrones aceptan "hola/hey/hi/hello/buenas/buenos dias..." al PRINCIPIO del mensaje aunque siga una pregunta (el comentario del codigo lo declara: "the greeting wins"). "Hola, ¿cuanto cuesta el envio a Madrid?", "Buenas tardes, quiero unos zapatos negros talla 40" y "Hi, can I return a dress I bought last week?" -> GREETING 0,95 -> plantilla de bienvenida, sin respuesta ni productos. Aparecio en los mensajes "de cliente" de M4 ("hola!! a las zapas q compre se les despego la suela...") | **Alta** (empezar con un saludo es habitual en un chat; afecta a preguntas y a compras) | **Desplegado y validado el 28/11** en `00351-8xn` (7.32, 7.35): el saludo solo gana si el mensaje es solo un saludo; sondas 20 -> 31 de 34, 34/34 como se predijo, 0 empeoran |
-| R-37 | **Preguntas de manchas y cuidado que no llegan a la pagina de cuidado** [V, laboratorio 28/11, 7.35]: en ingles, el patron de compra `\b(take|get)\b` reconoce "get" en "how do i get it out" y la proteccion del detector hibrido impide que sklearn o el LLM lo corrijan (-> productos); en espanol faltan palabras clave de cuidado (mancha, quitar, sacar, desteñir, encoger) y MiniLM decide (-> tallas). En los conjuntos: 3 de 6 consultas de manchas fallan; 26 de 33 preguntas de cuidado aciertan | Media (preguntas de cuidado habituales; el cliente recibe productos o la guia de tallas) | Medido y decidido el 30/11 (7.37-7.39): regla previa de manchas (opcion a), 423 -> 429 de 507 sin perdidas; b y c descartadas por perder compras; paquete `r37_paquete.zip` listo para desplegar |
+| R-37 | **Preguntas de manchas y cuidado que no llegan a la pagina de cuidado** [V, laboratorio 28/11, 7.35]: en ingles, el patron de compra `\b(take|get)\b` reconoce "get" en "how do i get it out" y la proteccion del detector hibrido impide que sklearn o el LLM lo corrijan (-> productos); en espanol faltan palabras clave de cuidado (mancha, quitar, sacar, desteñir, encoger) y MiniLM decide (-> tallas). En los conjuntos: 3 de 6 consultas de manchas fallan; 26 de 33 preguntas de cuidado aciertan | Media (preguntas de cuidado habituales; el cliente recibe productos o la guia de tallas) | **Desplegado y validado el 30/11** en `00352-wlw` (7.37-7.40): regla previa de manchas; sondas 12 -> 18 de 20, 20/20 como se predijo, 0 empeoran |
+| R-39 | **La primera peticion tras horas sin trafico tarda ~100 s** [V, dos veces]: 111,9 s (28/11, 02:00, `00349-88s`) y 103,3 s (30/11, 11:05, `00351-8xn`), siempre la primera sonda de la linea base tras horas sin trafico; la primera despues de un despliegue tarda 2-4 s. El servicio tiene `minScale=0` (decision de coste para la fase previa al lanzamiento, GCP_Cost_Analysis 02/06/2026), pero ese analisis suponia arranques en frio de 8-15 s, no ~100 s | Alta cuando haya clientes (el primer cliente tras un periodo sin trafico esperaria ~100 s o el widget daria error); nula hoy (tienda de demostracion) | Registrado; antes del lanzamiento: medir de que se compone el arranque (logs de inicio) y decidir `minScale=1` o un calentamiento programado (accion 5 de GCP_Cost_Analysis) |
 | R-26 | **El servicio de embeddings usa un modelo que Liquid marca como obsoleto**: `LiquidAI/LFM2-ColBERT-350M` (`colbert_retriever.py` L27); sucesor `LFM2.5-ColBERT-350M` [V, liquid.ai/models]. Los pesos se descargan al construir la imagen (Dockerfile L58) y en ejecucion no hay descarga: no afecta al servicio actual [V]. La proxima construccion de la imagen depende de que Hugging Face siga sirviendo los pesos obsoletos [H] | Baja | Registrado. "Retirar el codigo LFM" (R-8) no incluye esta parte: la fase C de ColBERT esta activa (`LFM_COLBERT_ENABLED=true`) |
 
 Observaciones:
@@ -1778,6 +1779,32 @@ La version final (a2) da **las mismas rutas que a en los 8 conjuntos** (comparac
 - Sondas (`sondas_r37.json`, 20): 6 de rescate (G-08 es/en, M-01 en, M-03 fr, M-05 fr, M-06 en), 2 que siguen mal
   (previstas) y 12 controles (compras con manchas y "get"/"take", cuidado que ya acertaba, "how do I get a refund?").
   Paquete `r37_paquete.zip`; vuelta atras a `00351-8xn`.
+
+### 7.40 R-37: despliegue y validacion en produccion (30/11)
+
+Ejecutado por Yasmani con `r37_paquete.zip` [V, salida de su terminal]:
+- Linea base en `00351-8xn` (11:05): 20/20 sondas como predijo el laboratorio, 12 rutas correctas.
+- `r37_1`: HEAD `c8b0851`, los 2 ficheros con el hash esperado; **271 pruebas en verde** (1 desactualizada excluida a la
+  vista); commits `beffe85` (codigo) y `89ff917` (DCT).
+- `r37_2`: imagen `89ff917`, digest `sha256:9d90b797...`, revision **`retail-recommender-00352-wlw`** con el 100 % del
+  trafico; digest desplegado == construido; 57 variables (11 secretas), sin cambios.
+
+| | Antes (00351-8xn) | Despues (00352-wlw) |
+|---|---|---|
+| Ruta correcta (20 sondas) | 12 | **18** |
+| Como predijo el laboratorio | 20 | **20** |
+| Sondas que empeoran | - | **0** |
+| ERROR en la revision nueva | - | 0 |
+| Controles que fallan (12) | - | **0** |
+| Decisiones de la capa LLM | - | 1 (`product_search`, C-01 en, la prevista), 752 ms |
+| Corte automatico abierto | - | 0 |
+
+- Las 6 de rescate pasan a cuidado; las 2 que siguen mal son las previstas (M-02 en, M-10 en).
+- Tiempos: las preguntas rescatadas pasan de 2538 ms de mediana (busqueda de productos) a 256 ms (pagina de cuidado
+  por la regla, sin LLM). Controles sin cambio (2417 -> 2254 ms).
+- La primera sonda de la linea base tardo 103,3 s: segunda vez que se observa tras horas sin trafico (R-39).
+
+Pendiente: `git push` (lo ejecuta Yasmani).
 
 ## 8. Lecciones
 
