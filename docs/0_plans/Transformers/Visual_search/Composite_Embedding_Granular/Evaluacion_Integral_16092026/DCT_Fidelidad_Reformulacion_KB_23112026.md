@@ -81,8 +81,8 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-35 | **Las preguntas de cancelacion nunca se reformulan: la puerta de reformulacion no tiene patrones para `account_modifications`** [V, lectura de `kb_contextualizer.py` 26/11]: `has_specific_entities` solo tiene patrones para 7 temas; sin patrones devuelve False y se sirve la pagina entera. "Hice el pedido hace 5 horas, ¿puedo cancelarlo gratis?" recibe toda la pagina de cancelaciones y el cliente debe deducir que ya no es gratis (sondas R-34). En frances se suma R-20 ("annuler" no esta en los patrones de `account_orders`) | Media (la respuesta es correcta pero no contesta a la pregunta concreta) | Registrado; activar la reformulacion aqui expone al error ya medido "5 horas esta dentro de las 2 horas": medir primero en el banco de fidelidad |
 | R-36 | **Un mensaje que empieza con un saludo recibe solo el saludo y su pregunta se ignora** [V, laboratorio 27/11, capa de reglas identica a 00349-88s; pendiente sonda de produccion]: `_detect_greeting` se ejecuta antes que todo lo demas y sus patrones aceptan "hola/hey/hi/hello/buenas/buenos dias..." al PRINCIPIO del mensaje aunque siga una pregunta (el comentario del codigo lo declara: "the greeting wins"). "Hola, ¿cuanto cuesta el envio a Madrid?", "Buenas tardes, quiero unos zapatos negros talla 40" y "Hi, can I return a dress I bought last week?" -> GREETING 0,95 -> plantilla de bienvenida, sin respuesta ni productos. Aparecio en los mensajes "de cliente" de M4 ("hola!! a las zapas q compre se les despego la suela...") | **Alta** (empezar con un saludo es habitual en un chat; afecta a preguntas y a compras) | **Desplegado y validado el 28/11** en `00351-8xn` (7.32, 7.35): el saludo solo gana si el mensaje es solo un saludo; sondas 20 -> 31 de 34, 34/34 como se predijo, 0 empeoran |
 | R-37 | **Preguntas de manchas y cuidado que no llegan a la pagina de cuidado** [V, laboratorio 28/11, 7.35]: en ingles, el patron de compra `\b(take|get)\b` reconoce "get" en "how do i get it out" y la proteccion del detector hibrido impide que sklearn o el LLM lo corrijan (-> productos); en espanol faltan palabras clave de cuidado (mancha, quitar, sacar, desteñir, encoger) y MiniLM decide (-> tallas). En los conjuntos: 3 de 6 consultas de manchas fallan; 26 de 33 preguntas de cuidado aciertan | Media (preguntas de cuidado habituales; el cliente recibe productos o la guia de tallas) | **Desplegado y validado el 30/11** en `00352-wlw` (7.37-7.40): regla previa de manchas; sondas 12 -> 18 de 20, 20/20 como se predijo, 0 empeoran |
-| R-39 | **La primera peticion tras horas sin trafico tarda ~100 s** [V, dos veces]: 111,9 s (28/11, 02:00, `00349-88s`) y 103,3 s (30/11, 11:05, `00351-8xn`), siempre la primera sonda de la linea base tras horas sin trafico; la primera despues de un despliegue tarda 2-4 s. El servicio tiene `minScale=0` (decision de coste para la fase previa al lanzamiento, GCP_Cost_Analysis 02/06/2026), pero ese analisis suponia arranques en frio de 8-15 s, no ~100 s | Alta cuando haya clientes (el primer cliente tras un periodo sin trafico esperaria ~100 s o el widget daria error); nula hoy (tienda de demostracion) | Registrado; antes del lanzamiento: medir de que se compone el arranque (logs de inicio) y decidir `minScale=1` o un calentamiento programado (accion 5 de GCP_Cost_Analysis) |
-| R-38 | **Evaluar T5 (el LLM decide casi todo) con el codigo actual y con un conjunto parecido al trafico real** (decision [Y] 01/12: empezar por el paso 1, sin coste) | Media (calidad: errores "seguros" que T1 no ve) | Paso 1 hecho (7.41): T5p 429 -> 475 de 507 con 3 perdidas (2 ambiguas). Paso 2 hecho (7.45): en el conjunto independiente **T5p cumple el criterio de 7.42** en las dos repeticiones (T1 204/205 -> T5p 222/223 de 240, 0 perdidas); T5 no (19-22 compras perdidas). Implementacion aprobada [Y 02/12] y hecha en laboratorio (7.46): `INTENT_ROUTER_TRIGGER=t5p`, equivalente a la simulacion en 1.494/1.494; paquete de despliegue `r38_paquete_despliegue.zip` |
+| R-39 | **La primera peticion tras un rato sin trafico tarda ~100-120 s** [V, cuatro veces]: 111,9 s (28/11, 02:00, `00349-88s`), 103,3 s (30/11, 11:05, `00351-8xn`), 121,9 s (02/12, 15:39, `00352-wlw`) y **115,9 s (02/12, 16:44, `00353-9cm`, tras solo ~38 min sin trafico)**; la primera tras horas o minutos sin trafico; la primera despues de un despliegue tarda 2-4 s. El servicio tiene `minScale=0` (decision de coste para la fase previa al lanzamiento, GCP_Cost_Analysis 02/06/2026), pero ese analisis suponia arranques en frio de 8-15 s, no ~100 s | Alta cuando haya clientes (el primer cliente tras un periodo sin trafico esperaria ~100 s o el widget daria error); nula hoy (tienda de demostracion) | Registrado; antes del lanzamiento: medir de que se compone el arranque (logs de inicio) y decidir `minScale=1` o un calentamiento programado (accion 5 de GCP_Cost_Analysis) |
+| R-38 | **Evaluar T5 (el LLM decide casi todo) con el codigo actual y con un conjunto parecido al trafico real** (decision [Y] 01/12: empezar por el paso 1, sin coste) | Media (calidad: errores "seguros" que T1 no ve) | Paso 1 hecho (7.41): T5p 429 -> 475 de 507 con 3 perdidas (2 ambiguas). Paso 2 hecho (7.45): en el conjunto independiente **T5p cumple el criterio de 7.42** en las dos repeticiones (T1 204/205 -> T5p 222/223 de 240, 0 perdidas); T5 no (19-22 compras perdidas). **Desplegado y validado** (7.47): `00353-9cm` (commits `9a457ef` codigo, `e535848` DCT): 27/27 sondas como predijo el laboratorio, correctas 17 -> 25, 0 empeoran, 15 llamadas al LLM (previsto 15). Latencia en caliente medida (7.48): el LLM anade ~0,6-1 s solo a los mensajes que consulta; lo demas vuelve a la linea base. **Cerrado**: T5p queda en produccion |
 | R-40 | **Una pregunta sobre UN producto concreto nombrado fuera de su ficha no recibe una respuesta directa** [V, lectura de codigo 02/12; detectado al revisar las etiquetas de R-38, caso D]: "¿que tallas tienen del abrigo beige?" o "quiero el vestido rojo en S, esta disponible?" van hoy a productos (una lista) o a la pagina general de disponibilidad; ninguna de las dos responde "si, el abrigo beige esta en S y M". El sistema ya sabe dar esa respuesta cuando el cliente esta en la ficha (`get_product_context(handle)` + F-05 `_build_availability_context_block`, solo con `validated_product_id`); falta resolver el producto nombrado ("el abrigo beige" = uno; "abrigos beige" = una categoria) y reutilizar ese camino | Media (calidad: es una de las consultas mas frecuentes en moda; ~4-6 % del conjunto independiente) | Registrado [Y 02/12]; **justo despues de R-38**. Medir la respuesta (dato correcto), no solo la ruta |
 | R-41 | **Respuestas combinadas: productos + una frase de la politica** ("zapatillas con envio gratis", "un vestido que pueda devolver", "que llegue antes del sabado") [registrado 02/12, casos A y B de 7.44]: hoy el cliente ve productos sin la condicion que pidio | Media (~10 % del conjunto independiente) | Registrado [Y 02/12]; despues de R-38 y R-40. Si se adopta T5p, el LLM podria devolver una segunda etiqueta (producto + tema). Necesita una bateria de fidelidad: el redactor de productos no debe inventar politicas ("todas tienen envio gratis" cuando hay minimo) |
 | R-42 | **Pregunta de aclaracion en los casos de verdad ambiguos** ("me llego un bolso con el cierre roto": ¿llego danado o se rompio con el uso?) [registrado 02/12, caso C de 7.44] | Baja-media (~2-5 %) | Registrado [Y 02/12]; con trafico real (estado entre mensajes, opciones en el widget, riesgo de preguntar de mas). Alternativa intermedia: que la respuesta de una pagina enlace a la otra (toca el prompt de reformulacion: volver a medir fidelidad) |
@@ -2020,6 +2020,85 @@ Paquete `r38_paquete_despliegue.zip` (mismo procedimiento que R-37): sondas ante
 (codigo; DCT) -> construir y desplegar por digest -> sondas despues -> validar. Vuelta atras: trafico a `00352-wlw`,
 o solo `INTENT_ROUTER_TRIGGER=t1`.
 
+### 7.47 R-38: despliegue y validacion en produccion (02/12) [V]
+
+Yasmani ejecuto el paquete (15:39-16:06). Resultado de cada paso:
+- **Linea base** (`00352-wlw`): 27/27 sondas como predijo el laboratorio, 17 correctas (previsto 17).
+- **Commits**: `9a457ef` (codigo, configuracion y prueba: 4 ficheros, verificados por hash) y `e535848` (DCT).
+  323 pruebas en verde en su venv. Sin push todavia.
+- **Despliegue**: imagen `e535848`, digest `sha256:bc28b918...`, revision **`retail-recommender-00353-9cm`**, 100 %
+  del trafico. 58 variables (11 secretas); `INTENT_ROUTER_TRIGGER = t5p`.
+- **Sondas despues**: 27/27 como predijo el laboratorio; **correctas 17 -> 25** (previsto 25); 0 empeoran. Los 12
+  controles aciertan y ninguno pasa por la capa LLM. Las 8 consultas de rescate pasan de la pagina de tallas,
+  disponibilidad, cuidado o materiales (y un saludo) a productos, y una a devoluciones.
+- **Logs de `00353-9cm`**: 0 ERROR. **15 decisiones del LLM (previsto 15), todas `trigger=t5p`**: 6 temas y 9
+  productos. Corte automatico abierto 0 veces, 0 fallos, prompt `8691b753...`.
+  - Ruta de hoy (`before`) de los mensajes consultados: tallas 4, menu 4, devoluciones 2, cuidado 1, saludo 1,
+    materiales 1, cambios 1, disponibilidad 1.
+  - **LLM: mediana 994 ms** (min 737, max 1.388), como en el laboratorio (p50 940 ms).
+- Observacion: las 9 sondas que el LLM manda a productos muestran `capa_llm=False`, porque la respuesta de la rama de
+  productos no lleva el `reasoning` de la capa (ya pasaba con T1: `menu_t1`). Los logs si lo registran (9
+  `route=product_search`). Las sondas no pueden ver la capa en esa rama; los logs si.
+
+**Latencia de extremo a extremo: no concluyente todavia** [H]. Medianas por tipo de sonda, antes -> despues (ms):
+
+| Tipo | Consulta al LLM despues | Antes | Despues |
+|---|---|---|---|
+| rescate_t5p | si | 1.822 | 6.880 |
+| llm_confirma | si | 460 | 2.998 |
+| menu_t1 | si (antes tambien) | 3.730 | 3.567 |
+| control_compra | no | 2.550 | 2.824 |
+| control_regla_segura | **no** | 253 | 2.172 |
+| saludo "hola" | **no** | 280 | 1.442 |
+| sigue_mal | si (antes tambien) | 1.303 | 2.537 |
+
+Lectura:
+- Las reglas seguras y el saludo no consultan al LLM (comprobado en los logs) y aun asi suben 1-2 s. Hay por tanto un
+  factor comun a la **primera pasada por la revision nueva** que no es T5p [H: caches en memoria vacias, como
+  las respuestas de pagina ya reformuladas, y primeras importaciones de cada rama].
+- Los rescates suben mas por un motivo esperado: antes recibian una pagina de ayuda (rapida y equivocada) y ahora la
+  busqueda de productos, que es la rama mas lenta (las compras de control tardan ~2,5-2,8 s), mas ~1 s del LLM.
+  Prevision [H]: rescates ~3,5-4,5 s con la revision caliente; paginas que el LLM confirma, +~1 s.
+- Siguiente: `r38_4_latencia.ps1`: calentamiento + 3 rondas de las 27 sondas con la revision caliente, y comparacion
+  por tipo.
+
+### 7.48 R-38: latencia con la revision caliente y cierre (02/12) [V]
+
+`r38_4_latencia.ps1` (16:44-16:48, `00353-9cm`): 1 peticion de calentamiento y 3 rondas de las 27 sondas (81
+medidas). 0 errores, 0 rutas distintas de la prevista. Medianas en ms:
+
+| Tipo | Antes (`00352-wlw`) | Despues, 1a pasada | Despues, caliente (3 rondas) |
+|---|---|---|---|
+| rescate_t5p | 1.822 | 6.880 | 1.353 |
+| llm_confirma | 460 | 2.998 | 1.096 |
+| menu_t1 | 3.730 | 3.567 | 1.818 |
+| control_compra | 2.550 | 2.824 | 561 |
+| control_regla_segura | 253 | 2.172 | 276 |
+| saludo "hola" | 280 | 1.442 | 260 |
+| sigue_mal | 1.303 | 2.537 | 1.136 |
+
+Mediana de las 27 por ronda: 2.273 | 997 | 993 ms. La linea base fue 1.800 ms, tambien una primera pasada tras un
+arranque en frio.
+
+Lectura:
+- **Se confirma la hipotesis de 7.47**: los controles que no consultan al LLM vuelven a la linea base en caliente
+  (reglas seguras 276 frente a 253; "hola" 260 frente a 280). La lentitud de la primera pasada era el arranque de la
+  revision nueva, no T5p.
+- **Coste propio de T5p**: las paginas que el LLM ahora revisa pasan de 460 a 1.096 ms (+~0,6 s, coherente con la
+  mediana del LLM en los logs, 994 ms). En primera pasada, la mediana de las 27 sondas sube de 1.800 a 2.273 ms
+  (+~0,5 s), con 15 de 27 consultando al LLM frente a 4 antes. Coincide con lo previsto (~0,9 s por mensaje
+  consultado).
+- Las rondas 2 y 3 son mas rapidas (~1 s) porque se repiten consultas: las respuestas de productos y de las paginas
+  ya estan en cache (R-30). No representan a un cliente nuevo; la cifra realista es la de primera pasada.
+- **R-39 se repite por cuarta vez y con menos tiempo sin trafico**: el calentamiento tardo 115,9 s tras solo ~38 min
+  sin peticiones (y 121,9 s la primera sonda de la linea base, 15:39). Con `minScale=0`, un cliente que llegue tras
+  media hora sin trafico esperaria unos 2 minutos.
+
+**R-38 cerrado** [V]: T5p queda en produccion (`00353-9cm`). Medido en el laboratorio sobre un conjunto independiente
+(204 -> 222 de 240, 0 perdidas), validado en produccion (27/27 sondas como predijo el laboratorio, 17 -> 25
+correctas) y con un coste de latencia acotado a los mensajes que consulta. Vuelta atras disponible sin
+desplegar codigo: `INTENT_ROUTER_TRIGGER=t1`.
+
 ## 8. Lecciones
 
 - **Un respaldo que pasa a principal necesita la evaluacion del principal**: GPT-4o-mini se eligio como respaldo
@@ -2131,3 +2210,9 @@ o solo `INTENT_ROUTER_TRIGGER=t1`.
 - **Simular con la misma funcion que se despliega**: la comprobacion de equivalencia llama a las funciones reales del
   modulo sobre las grabaciones. Si la simulacion y el codigo fueran dos implementaciones distintas, la medicion seria
   de otra cosa.
+- **Una comparacion de tiempos antes/despues de un despliegue mezcla el cambio con el arranque de la revision**: las
+  sondas que no tocan el codigo cambiado tambien se volvieron mas lentas. Por eso los controles sirven tambien para
+  la latencia: si se mueven, la diferencia no es (solo) del cambio, y hay que medir otra vez en caliente.
+- **La cache hace mentir a las sondas repetidas**: la segunda y la tercera ronda de las mismas consultas tardan la
+  mitad porque las respuestas ya estan guardadas. Para estimar lo que espera un cliente nuevo cuenta la primera
+  pasada (y, mejor aun, consultas que nunca se hayan hecho).
