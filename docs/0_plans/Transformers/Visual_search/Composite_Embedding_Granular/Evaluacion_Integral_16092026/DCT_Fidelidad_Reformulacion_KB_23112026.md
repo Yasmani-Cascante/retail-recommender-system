@@ -82,6 +82,10 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-36 | **Un mensaje que empieza con un saludo recibe solo el saludo y su pregunta se ignora** [V, laboratorio 27/11, capa de reglas identica a 00349-88s; pendiente sonda de produccion]: `_detect_greeting` se ejecuta antes que todo lo demas y sus patrones aceptan "hola/hey/hi/hello/buenas/buenos dias..." al PRINCIPIO del mensaje aunque siga una pregunta (el comentario del codigo lo declara: "the greeting wins"). "Hola, ¿cuanto cuesta el envio a Madrid?", "Buenas tardes, quiero unos zapatos negros talla 40" y "Hi, can I return a dress I bought last week?" -> GREETING 0,95 -> plantilla de bienvenida, sin respuesta ni productos. Aparecio en los mensajes "de cliente" de M4 ("hola!! a las zapas q compre se les despego la suela...") | **Alta** (empezar con un saludo es habitual en un chat; afecta a preguntas y a compras) | **Desplegado y validado el 28/11** en `00351-8xn` (7.32, 7.35): el saludo solo gana si el mensaje es solo un saludo; sondas 20 -> 31 de 34, 34/34 como se predijo, 0 empeoran |
 | R-37 | **Preguntas de manchas y cuidado que no llegan a la pagina de cuidado** [V, laboratorio 28/11, 7.35]: en ingles, el patron de compra `\b(take|get)\b` reconoce "get" en "how do i get it out" y la proteccion del detector hibrido impide que sklearn o el LLM lo corrijan (-> productos); en espanol faltan palabras clave de cuidado (mancha, quitar, sacar, desteñir, encoger) y MiniLM decide (-> tallas). En los conjuntos: 3 de 6 consultas de manchas fallan; 26 de 33 preguntas de cuidado aciertan | Media (preguntas de cuidado habituales; el cliente recibe productos o la guia de tallas) | **Desplegado y validado el 30/11** en `00352-wlw` (7.37-7.40): regla previa de manchas; sondas 12 -> 18 de 20, 20/20 como se predijo, 0 empeoran |
 | R-39 | **La primera peticion tras horas sin trafico tarda ~100 s** [V, dos veces]: 111,9 s (28/11, 02:00, `00349-88s`) y 103,3 s (30/11, 11:05, `00351-8xn`), siempre la primera sonda de la linea base tras horas sin trafico; la primera despues de un despliegue tarda 2-4 s. El servicio tiene `minScale=0` (decision de coste para la fase previa al lanzamiento, GCP_Cost_Analysis 02/06/2026), pero ese analisis suponia arranques en frio de 8-15 s, no ~100 s | Alta cuando haya clientes (el primer cliente tras un periodo sin trafico esperaria ~100 s o el widget daria error); nula hoy (tienda de demostracion) | Registrado; antes del lanzamiento: medir de que se compone el arranque (logs de inicio) y decidir `minScale=1` o un calentamiento programado (accion 5 de GCP_Cost_Analysis) |
+| R-38 | **Evaluar T5 (el LLM decide casi todo) con el codigo actual y con un conjunto parecido al trafico real** (decision [Y] 01/12: empezar por el paso 1, sin coste) | Media (calidad: errores "seguros" que T1 no ve) | Paso 1 hecho (7.41): T5p 429 -> 475 de 507 con 3 perdidas (2 ambiguas). Paso 2 hecho (7.45): en el conjunto independiente **T5p cumple el criterio de 7.42** en las dos repeticiones (T1 204/205 -> T5p 222/223 de 240, 0 perdidas); T5 no (19-22 compras perdidas). Implementacion aprobada [Y 02/12] y hecha en laboratorio (7.46): `INTENT_ROUTER_TRIGGER=t5p`, equivalente a la simulacion en 1.494/1.494; paquete de despliegue `r38_paquete_despliegue.zip` |
+| R-40 | **Una pregunta sobre UN producto concreto nombrado fuera de su ficha no recibe una respuesta directa** [V, lectura de codigo 02/12; detectado al revisar las etiquetas de R-38, caso D]: "¿que tallas tienen del abrigo beige?" o "quiero el vestido rojo en S, esta disponible?" van hoy a productos (una lista) o a la pagina general de disponibilidad; ninguna de las dos responde "si, el abrigo beige esta en S y M". El sistema ya sabe dar esa respuesta cuando el cliente esta en la ficha (`get_product_context(handle)` + F-05 `_build_availability_context_block`, solo con `validated_product_id`); falta resolver el producto nombrado ("el abrigo beige" = uno; "abrigos beige" = una categoria) y reutilizar ese camino | Media (calidad: es una de las consultas mas frecuentes en moda; ~4-6 % del conjunto independiente) | Registrado [Y 02/12]; **justo despues de R-38**. Medir la respuesta (dato correcto), no solo la ruta |
+| R-41 | **Respuestas combinadas: productos + una frase de la politica** ("zapatillas con envio gratis", "un vestido que pueda devolver", "que llegue antes del sabado") [registrado 02/12, casos A y B de 7.44]: hoy el cliente ve productos sin la condicion que pidio | Media (~10 % del conjunto independiente) | Registrado [Y 02/12]; despues de R-38 y R-40. Si se adopta T5p, el LLM podria devolver una segunda etiqueta (producto + tema). Necesita una bateria de fidelidad: el redactor de productos no debe inventar politicas ("todas tienen envio gratis" cuando hay minimo) |
+| R-42 | **Pregunta de aclaracion en los casos de verdad ambiguos** ("me llego un bolso con el cierre roto": ¿llego danado o se rompio con el uso?) [registrado 02/12, caso C de 7.44] | Baja-media (~2-5 %) | Registrado [Y 02/12]; con trafico real (estado entre mensajes, opciones en el widget, riesgo de preguntar de mas). Alternativa intermedia: que la respuesta de una pagina enlace a la otra (toca el prompt de reformulacion: volver a medir fidelidad) |
 | R-26 | **El servicio de embeddings usa un modelo que Liquid marca como obsoleto**: `LiquidAI/LFM2-ColBERT-350M` (`colbert_retriever.py` L27); sucesor `LFM2.5-ColBERT-350M` [V, liquid.ai/models]. Los pesos se descargan al construir la imagen (Dockerfile L58) y en ejecucion no hay descarga: no afecta al servicio actual [V]. La proxima construccion de la imagen depende de que Hugging Face siga sirviendo los pesos obsoletos [H] | Baja | Registrado. "Retirar el codigo LFM" (R-8) no incluye esta parte: la fase C de ColBERT esta activa (`LFM_COLBERT_ENABLED=true`) |
 
 Observaciones:
@@ -1806,6 +1810,216 @@ Ejecutado por Yasmani con `r37_paquete.zip` [V, salida de su terminal]:
 
 Pendiente: `git push` (lo ejecuta Yasmani).
 
+### 7.41 R-38 paso 1: T5 con el codigo actual, sin llamadas nuevas (laboratorio, 01/12)
+
+Decision [Y] (01/12): volver a medir T5 con el codigo de `00352-wlw` (R-32 reglas + M4 + R-36 + R-37) antes de invertir
+en un conjunto nuevo. Rutas sin LLM: arnes con `code_a2` (identico al desplegado); etiquetas v3 ya grabadas de los 8
+conjuntos (507 consultas: 144 compras y 363 preguntas). Script `/home/claude/lab/r38/medir_t5_actual.py` [V]:
+
+| Disparador | Total (rep 1 / rep 2) | Compras (144) | Preguntas (363) | Mensajes por el LLM | Pierde frente a T1 |
+|---|---|---|---|---|---|
+| **T1 (produccion hoy)** | 429 (84,6 %) | 122 | 307 | 21 % | - |
+| T5 | 482 / 484 (95,1-95,5 %) | 127-129 | 355 | 87 % | 11 / 10 (7 compras) |
+| T5g (productos solo hacia politica o cuenta) | 478 / 479 | 134-135 | 344 | 87 % | 4 / 4 (1 compra: el bikini) |
+| **T5p (lo que hoy va a productos se queda)** | **475 / 476 (93,7-93,9 %)** | **135-136** | 340 | **67 %** | **3 / 3 (0 compras)** |
+
+- Las perdidas de T5p son ORD-B1 en/fr ("my order arrived damaged" -> garantia en vez de pedidos; caso ambiguo desde
+  7.21, la pagina de garantia ofrece reposicion) y M-07 fr ("mon t-shirt a retreci au seche-linge, on peut le
+  recuperer ?" -> garantia en vez de cuidado). Ninguna compra.
+- T5p MEJORA las compras (122 -> 135): compras que hoy acaban en una pagina de ayuda ("¿tienen chaquetas de cuero en
+  talla M?" -> tallas) pasan a productos.
+- Lo que T5p no corrige: preguntas que hoy van con seguridad a productos ("dress is too small, can I send it back?").
+  Eso solo lo hace T5, a cambio de perder compras ("quiero camisas que no se arruguen" -> materiales).
+- Conjuntos no usados para ajustar el prompt v3 (validacion, r37_cuidado, controles 2; 138 consultas): T1 121 -> T5p
+  127, con 1 perdida (M-07 fr).
+- Coste de T5p: el LLM interviene en el 67 % de los mensajes (+0,5-0,9 s cada uno; ~0,13 USD por 1000 mensajes).
+
+Lectura [H]: T5p es el candidato para el paso 2. Los limites de esta medicion siguen en pie: conjuntos con pocas
+compras (28 %) y escritos por el mismo autor que el prompt. El paso 2 (conjunto independiente, ponderado por trafico,
+criterio fijado antes por Yasmani) es el que puede justificar un despliegue.
+
+### 7.42 R-38 paso 2: decisiones, criterio y generacion del conjunto independiente (01/12)
+
+Decisiones [Y] (01/12, "de acuerdo con todas tus propuestas"):
+1. Candidata principal **T5p**; **T5** se mide al lado para comparar.
+2. **Criterio para desplegar, fijado antes de medir**, evaluado en el conjunto independiente (los dos modelos juntos,
+   las dos repeticiones de la capa LLM, frente a T1 = produccion):
+   a) mas aciertos que T1 en total;
+   b) compras perdidas <= 1 % de las compras del conjunto;
+   c) 0 preguntas perdidas de devoluciones, garantia, pedidos o cambios/cancelaciones (`policy_return`,
+      `policy_warranty`, `account_orders`, `account_modifications`) que T1 acierta.
+   Un mensaje marcado como ambiguo por el generador cuenta como acierto con cualquiera de sus dos etiquetas.
+   Nota: en los 8 conjuntos ya medidos (7.41), T5p pierde ORD-B1 en/fr (pedido danado -> garantia), caso que se dio
+   por ambiguo en 7.21 aunque la bateria solo acepta pedidos; se informara junto al resultado del paso 2.
+3. **El conjunto lo generan otros modelos**, no Claude (autor del prompt v3) ni gpt-4.1-mini (el modelo del enrutado):
+   dos modelos de familias distintas, con el mismo prompt (`/home/claude/lab/r38/prompt_generador_conjunto_independiente.md`):
+   40 mensajes x es/en/fr cada uno, 65 % compras (26: simples, talla/color, con condiciones, consejo/regalo, con
+   palabras de politicas o de cuidado) y 35 % preguntas (14, de ellas >= 4 con palabras de compra). El prompt describe
+   las 12 categorias con frases propias, no con las definiciones del prompt v3, y no muestra consultas de prueba.
+
+Reglas de limpieza fijadas antes de ver los conjuntos (`/home/claude/lab/r38/validar_conjunto.py`): JSON valido, etiquetas
+de la lista cerrada, maximo 2 aceptables, tres idiomas, sin duplicados (texto normalizado, dentro y entre modelos).
+**No se eligen consultas**: se usan todas las que pasan, de los dos modelos (evita que el autor del prompt seleccione las
+que el prompt resuelve). Las etiquetas las revisa Yasmani antes de congelar, sin ver resultados.
+
+### 7.43 R-38 paso 2: conjunto independiente generado (01/12)
+
+Yasmani paso el prompt de 7.42 a **Perplexity** y a **Gemini** (sin rellenar PREFIX/MODEL_NAME: los dos devolvieron ids
+`IND-A-*`). Originales guardados con su sha256 (Perplexity `cd0cb2e4...`, Gemini `5072707e...`). Cambios MECANICOS, sin
+tocar ningun texto ni etiqueta [V]: ids `IND-P-*` (Perplexity) e `IND-G-*` (Gemini); en el de Perplexity sobraba una
+llave de cierre al final de cada linea (JSON invalido) y se quito (comprobado: los 240 textos siguen identicos al
+original). `validar_conjunto.py`: 0 descartados, 0 duplicados -> `r38_independiente.json` (80 mensajes x es/en/fr = 240
+consultas, sha256 `0ce1fe46...`): 52 compras (65 %) y 28 preguntas; 2 marcadas ambiguas (Gemini).
+
+Limite [H]: Perplexity no dice que modelo genera la respuesta (puede ser un modelo propio o uno de terceros); si fuera de
+OpenAI o de Anthropic, la independencia de esa mitad seria menor. Gemini es de otra familia.
+
+Antes de medir: revision de etiquetas por Yasmani (`r38_revision_etiquetas.md`), con cuatro puntos a decidir: A y B
+(los generadores discrepan sobre si "zapatillas con envio gratis" / "un vestido que pueda devolver" aceptan tambien la
+pagina de la politica), C (que pagina responde a "me llego roto": garantia, pedidos o las dos; afecta tambien a ORD-B1)
+y D (preguntas por tallas/disponibilidad de un producto concreto). La grabacion (`r38_paquete_grabar.zip`: enrutado con
+el codigo de `00352-wlw` y etiquetas v3, 480 llamadas) no depende de las etiquetas y puede hacerse a la vez.
+
+### 7.44 R-38 paso 2: etiquetas congeladas y mejoras registradas (decision [Y] 02/12)
+
+Revision de Yasmani de los cuatro puntos de 7.43, sin ver resultados de T5/T5p en este conjunto. Se discutieron en dos
+rondas (01-02/12); la segunda corrigio una propuesta mia (caso D).
+
+**Que significa "aceptar dos paginas"** [Y]: en un mensaje de verdad ambiguo, la evaluacion cuenta como acierto
+cualquiera de las dos paginas razonables. Es una regla de **puntuacion**: el sistema no cambia. Sin ella, un
+enrutado que elige una pagina razonable contaria como fallo, y el criterio de 7.42 (c) castigaria al azar al
+candidato que la eligiera.
+
+| Caso | Mensajes | Etiqueta final | Motivo |
+|---|---|---|---|
+| A "zapatillas con envio gratis" | IND-P-23, IND-G-23 | solo productos | El cliente quiere ver zapatillas; Gemini habia aceptado tambien envios. La politica junto a los productos es R-41 |
+| B "un vestido que pueda devolver" | IND-P-24, IND-G-24 | solo productos | Igual que A (Gemini aceptaba tambien devoluciones) |
+| C "me llego un bolso con el cierre roto" | IND-G-35 | garantia o pedidos | "Llego roto" puede ser un pedido danado o un defecto: dos paginas razonables. Preguntar es R-42 |
+| C "se me rompio a los dos dias" | IND-P-35 | solo garantia | Se rompio con el uso: defecto |
+| C en la bateria: "my order arrived damaged" | ORD-B1 | pedidos o garantia | Mismo caso que IND-G-35. Se aplica en la **medicion** (como `CANCEL_EQUIV`), no en `kb_fidelity_questions.json`, que usa tambien la bateria de fidelidad |
+| D "¿que tallas tienen del abrigo beige?", "el vestido rojo en S, esta disponible?" | IND-P-10, IND-P-11 | productos o disponibilidad | Ningun camino actual da la respuesta que espera el cliente (R-40); se aceptan los dos para no premiar a ninguno |
+
+Caso D: yo habia propuesto "productos". Yasmani lo corrigio [Y]: el cliente pregunta por **un** producto y espera un
+dato ("si, el abrigo beige esta disponible en la talla S"), no una lista. Lectura de codigo [V]: el sistema ya da esa
+respuesta en la ficha del producto (`get_product_context` + F-05); falta encontrar el producto cuando se nombra fuera de
+ella -> R-40.
+
+Aplicacion [V] (`/home/claude/lab/r38/congelar_etiquetas.py`): parte del conjunto revisado (sha `0ce1fe46...`, guardado
+como `r38_independiente_v0_sin_revisar.json`), cambia solo `aceptables`/`sub_intent`/`ambigua` y anade `nota`, y comprueba
+que los 240 textos no cambian. Resultado: `r38_independiente.json` **congelado**, sha256
+`11fabb14147bb546b22cd40b7cb8866cc8151c651d5b6560e1abfd224bf59106`: 80 mensajes, 52 compras, 3 ambiguos (IND-G-35,
+IND-P-10, IND-P-11). `validar_conjunto.py` lo vuelve a pasar sin descartes. Como los textos no cambian, el paquete de
+grabacion (`r38_paquete_grabar.zip`, con el fichero `0ce1fe46...`) sigue siendo valido.
+
+**Mejoras propuestas: ¿ahora o despues?** (pregunta de Yasmani 02/12; decision [Y]: "aceptar dos paginas y terminar
+R-38", con el orden siguiente)
+
+| Orden | Mejora | Por que en ese lugar |
+|---|---|---|
+| Ahora | Aceptar dos paginas | Solo evaluacion; necesaria para congelar |
+| 1 | Terminar R-38 | Decide si el LLM lee casi todos los mensajes (T5p); R-41 depende de ello (segunda etiqueta en el mismo prompt) |
+| 2 | R-40 producto concreto | Mas aporte con menos riesgo: la pieza dificil (responder con el stock de un producto) ya existe y esta validada (F-05) |
+| 3 | R-41 respuestas combinadas | Riesgo de veracidad (citar la politica sin inventarla): necesita bateria de fidelidad propia |
+| 4 | R-42 pregunta de aclaracion | Pocos casos, dificiles de prever; una pregunta de mas empeora la experiencia: mejor con trafico real |
+| Antes del lanzamiento | R-39 arranque en frio | Por encima de las mejoras: ~100 s de espera para el primer cliente |
+
+Siguiente paso: grabaciones de Yasmani (`r38_1_enrutado.ps1`, `r38_2_llm.ps1`) -> medicion de T1, T5 y T5p por
+generador (IND-P, IND-G) y en total, con el criterio de 7.42.
+
+### 7.45 R-38 paso 2: resultado en el conjunto independiente (02/12) [V]
+
+Grabaciones de Yasmani (02/12, 13:49-13:51, codigo de `00352-wlw` en su venv; sin tocar produccion):
+- `r38_independiente_enrutado.jsonl` (240 lineas, sha `67341e46...`): enrutado de hoy con las 3 capas.
+- `r38_independiente_v3_llm.jsonl` (480 lineas, sha `51cf4880...`): gpt-4.1-mini, prompt v3 (`8691b753...`), 2
+  repeticiones; 0 errores, 0 etiquetas invalidas, p50 940 ms, p95 1.237 ms, 0,10 USD.
+
+Medicion (`/home/claude/lab/r38/medir_r38.py`, salida `out_medir_r38.txt`). Control: el arnes con `code_a2` reproduce
+la ruta de Windows en **240/240**. Criterio de 7.42 en su lectura mas exigente, fijada en el script antes de medir
+(cada repeticion por separado): b) como mucho 1 compra perdida de 156; c) 0 perdidas en las 42 consultas de
+devoluciones/garantia/pedidos/cambios.
+
+| Disparador | Rep. | Total (240) | Perplexity (120) | Gemini (120) | Compras (156) | Llamadas LLM | Pierde vs T1 (compras / criticas) | Criterio |
+|---|---|---|---|---|---|---|---|---|
+| T1 (produccion) | 1 / 2 | 204 / 205 | 103 / 103 | 101 / 102 | 128 / 129 | 24 % | - | - |
+| T5 | 1 / 2 | 209 / 207 | 103 / 102 | 106 / 105 | 125 / 123 | 97 % | 19 / 22 (19 / 22, 0) | **NO** (b) |
+| T5g | 1 / 2 | 219 / 219 | 110 / 109 | 109 / 110 | 137 / 137 | 97 % | 7 / 8 (todas compras) | (no candidata) |
+| **T5p** | 1 / 2 | **222 / 223** | 112 / 112 | 110 / 111 | 144 / 145 | **56 %** | **0 / 0** | **CUMPLE** a, b y c |
+
+Lectura:
+- **T5p: +18 aciertos (de 85 % a 93 %) sin perder nada**, con los dos generadores por igual (+9 Perplexity, +9-10
+  Gemini). Lo que gana son sobre todo compras que hoy acaban en la pagina de tallas o de disponibilidad ("busco botines
+  en talla 38" -> tallas) y que el LLM devuelve a productos, mas un saludo falso (IND-G-06 fr) y un pedido tomado por
+  saludo (IND-G-32 fr).
+- **T5 confirma el riesgo previsto en 7.41**: pierde 19-22 compras, todas del tipo "compra con condicion" ("camisas
+  que no se arruguen" -> materiales, "una chaqueta que llegue antes del sabado" -> envios). El LLM, al leer la
+  condicion, elige el tema. T5p lo evita porque no deja al LLM tocar lo que ya va a productos.
+- **Lo que T5p sigue fallando (18 consultas, iguales en las dos repeticiones salvo 1)**:
+  - 12 compras con palabras de politica o de material ("sneakers with free shipping" -> envios, "chaqueta lavable en
+    lavadora" -> materiales/cuidado). Hoy van al menu (`kb:unknown`) o a una pagina, y T1 ya las manda al mismo sitio:
+    **T5p no las empeora**. Son el terreno de R-41 (producto + tema) y de una posible regla en el prompt.
+  - 6 preguntas que hoy van a productos (IND-P-34 fr, G-29 fr, G-30 fr, G-34 es, G-37 es, G-40 en): T5p no las toca
+    por diseno (es el precio de proteger las compras). T5 si las arregla; T5g arregla parte, pero pierde 7-8 compras.
+- **En los 8 conjuntos antiguos**, con ORD-B1 aceptando pedidos o garantia (7.44): T1 429 -> T5p 478/479 de 507, con 1
+  perdida en las dos repeticiones: M-07 fr ("mon t-shirt a retreci au seche-linge, on peut le **recuperer** ?") ->
+  garantia; "recuperer" se lee tambien como "que me lo devuelvan". Caso ambiguo, no forma parte del criterio.
+
+Coste de T5p [V lab, H produccion]: el LLM pasa de ~24 % a ~56 % de los mensajes (67 % en los conjuntos antiguos, con
+mas preguntas). Cada llamada anade ~0,9 s (p50) a ese mensaje y ~0,0002 USD: unos 0,12 USD por cada 1.000 mensajes.
+Si el LLM falla o el corte esta abierto, la ruta es la de hoy (`llm_route` con etiqueta vacia), es decir, T5p se
+degrada a la produccion actual sin el rescate del menu.
+
+### 7.46 R-38: implementacion de T5p en el laboratorio (decision [Y] 02/12: "puedes comenzar con la implementacion")
+
+**Diseno** (`src/api/core/llm_intent_router.py`, sha `c739e6a8...`):
+- Variable nueva `INTENT_ROUTER_TRIGGER`: `t1` (valor por defecto del codigo: sin configuracion, el comportamiento
+  anterior) o `t5p` (valor de `env-vars.yaml`). Un valor desconocido usa `t1`: un error de escritura nunca amplia lo
+  que decide el LLM. **Vuelta atras sin reconstruir la imagen**: `--update-env-vars INTENT_ROUTER_TRIGGER=t1`.
+- `current_route(intent, umbral)`: la ruta que el handler daria hoy (pagina, saludo o productos), copia de la decision
+  del handler y de `ruta_del_handler` del laboratorio.
+- `should_route_with_llm(intent, umbral, metodo, disparador)`. Con t5p:
+  (1) el menu de ayuda, siempre; (2) nunca lo que va a productos; (3) nunca las reglas con confianza >= 0,8;
+  (4) el resto se consulta.
+- `apply_router_decision` fija tambien `primary_intent=INFORMATIONAL` al elegir un tema (con T5p el mensaje puede
+  venir de un saludo detectado por MiniLM). `route_with_llm(...)` es el nuevo punto de entrada.
+  `rescue_if_unknown` (T1) se conserva.
+- `mcp_conversation_handler.py` (sha `673648e7...`): una sola llamada cambia, `rescue_if_unknown` ->
+  `route_with_llm`, que recibe ademas `_detected_method` (el handler ya lo calculaba para el umbral).
+- Log: se anaden **al final** `trigger=` y `before=` (ruta de hoy). Los filtros de las metricas de la alerta buscan
+  `intent_llm_router route=failed` y `...breaker state=open`: no cambian.
+- `env-vars.yaml` (sha `8c2c8bd3...`): `INTENT_ROUTER_TRIGGER: "t5p"` -> 58 variables (47 normales + 11 secretas).
+
+**Dos diferencias deliberadas con la simulacion de 7.41-7.45**, comprobadas con datos antes de escribirlas [V]:
+- El saludo puro de las reglas (R-36, 0,95) no se consulta. En los 747 mensajes medidos, los 4 saludos puros de
+  reglas recibian "none" del LLM, asi que la ruta no cambiaba. Eximirlos ahorra ~0,9 s en cada "hola".
+- El menu de ayuda se consulta siempre, aunque venga de una regla >= 0,8. Asi T5p hace por construccion todo lo que
+  hacia T1. Hay 0 casos en los datos.
+
+**Verificacion** [V]:
+- Pruebas nuevas `tests/unit/test_r38_t5p_trigger.py` (52, sha `f52df04c...`): interruptor, ruta de hoy, disparador
+  (15 casos), decision, `route_with_llm`, log y 3 pruebas del handler.
+- Pruebas de R-32 M4, R-36, R-37, configuracion, handler, reglas y capa 3: 323 en verde (la lista exacta del script
+  de despliegue). Bateria unitaria completa: los mismos 40 fallos y 5 errores que el codigo desplegado (Redis,
+  credenciales de Shopify, prueba desactualizada de la capa 3); +52 en verde.
+- Detector sin cambios: el arnes con el codigo nuevo da las mismas rutas de hoy que `code_a2` en las 747 consultas
+  (9 conjuntos; `/home/claude/lab/r38/correr_arnes_t5p.py`).
+- **Equivalencia** (`/home/claude/lab/r38/equivalencia_t5p.py`): con las funciones reales del modulo, sobre las 747
+  consultas x 2 repeticiones del LLM = 1.494 casos, **0 diferencias** con la simulacion de T5p y 0 con T1 (produccion
+  de hoy). Llamadas al LLM con el codigo: 21,7 % (t1) y 63,1 % (t5p) en los 9 conjuntos.
+
+**Sondas** (`sondas_r38.json`, 27; `/home/claude/lab/r38/elegir_sondas_r38.py`, seleccion determinista):
+- Solo consultas cuya ruta prevista es la misma con la etiqueta de las dos repeticiones. Se excluyen las dos
+  discrepancias conocidas de sklearn entre Windows y el laboratorio.
+- Reparto: 8 rescates de T5p, 3 en las que el LLM confirma la pagina, 2 rescates del menu (T1) y 8 compras de
+  control (3 de ellas las que perdia T5: "camisas que no se arruguen", "a sweater that isnt itchy", "une veste qui
+  arrive avant samedi"). Ademas 4 reglas seguras ("hola", devoluciones, manchas) y 2 que siguen mal ("sneakers with
+  free shipping").
+- Prevision: correctas 17 -> 25 de 27; 15 llamadas al LLM en los logs de la revision nueva, todas `trigger=t5p`;
+  0 controles con la capa LLM; las sondas que pasan a consultar al LLM suben ~1 s.
+
+Paquete `r38_paquete_despliegue.zip` (mismo procedimiento que R-37): sondas antes -> aplicar + probar + 2 commits
+(codigo; DCT) -> construir y desplegar por digest -> sondas despues -> validar. Vuelta atras: trafico a `00352-wlw`,
+o solo `INTENT_ROUTER_TRIGGER=t1`.
+
 ## 8. Lecciones
 
 - **Un respaldo que pasa a principal necesita la evaluacion del principal**: GPT-4o-mini se eligio como respaldo
@@ -1904,3 +2118,16 @@ Pendiente: `git push` (lo ejecuta Yasmani).
 - **Escribir las pruebas tambien es evaluar**: el riesgo de la opcion b (compras "can I get stain-resistant trousers?"
   -> cuidado) aparecio al escribir sus pruebas, no en la medicion; el segundo conjunto de control lo confirmo (6
   compras perdidas) y cambio la eleccion por el mismo criterio, sin decidir a ojo.
+- **La etiqueta de una evaluacion de enrutado mide el camino, no la respuesta**: "¿que tallas tienen del abrigo
+  beige?" puede ir al camino "correcto" y aun asi no recibir lo que el cliente espera (un dato). Revisar las etiquetas
+  con la pregunta "¿que respuesta esperaria el cliente?" saco a la luz una mejora (R-40) que ninguna medicion de rutas
+  habria mostrado.
+- **Una variante que "lo arregla casi todo" puede romper lo mas valioso**: T5 gana preguntas pero pierde 19-22
+  compras, y en una tienda las compras son el trafico principal. Medir las perdidas por separado de los aciertos, y
+  con un limite propio para las compras, impidio que un total mayor (209 frente a 204) ocultara ese dano.
+- **Un interruptor por variable de entorno convierte la vuelta atras en configuracion**: con
+  `INTENT_ROUTER_TRIGGER`, volver a T1 no exige reconstruir ni desplegar codigo, y el valor por defecto del codigo es
+  el conservador. Asi, un despliegue con la configuracion olvidada se comporta como antes, no como el cambio.
+- **Simular con la misma funcion que se despliega**: la comprobacion de equivalencia llama a las funciones reales del
+  modulo sobre las grabaciones. Si la simulacion y el codigo fueran dos implementaciones distintas, la medicion seria
+  de otra cosa.
