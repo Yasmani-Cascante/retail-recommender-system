@@ -521,9 +521,15 @@ async def get_mcp_conversation_recommendations(
                 # Medicion y criterio: DCT_Fidelidad_Reformulacion_KB_23112026.md, 7.21-7.28.
                 # Si cambia a TRANSACTIONAL/product_search, la confianza no cambia y el flujo
                 # llega a la rama "TRANSACTIONAL QUERY -> Continue normal flow" de abajo.
-                from src.api.core.llm_intent_router import rescue_if_unknown
-                intent_result = await rescue_if_unknown(
-                    intent_result, conversation_query, _effective_threshold
+                #
+                # R-38 (02/12/2026): INTENT_ROUTER_TRIGGER decide CUANDO se consulta al LLM.
+                # t1 = solo el menu (lo anterior); t5p = tambien las paginas y saludos que no
+                # deciden las reglas con confianza alta; lo que va a productos nunca se toca.
+                # Por eso se pasa el metodo del detector (_detected_method). Vuelta atras sin
+                # desplegar: INTENT_ROUTER_TRIGGER=t1. Medicion: DCT 7.41-7.46.
+                from src.api.core.llm_intent_router import route_with_llm
+                intent_result = await route_with_llm(
+                    intent_result, conversation_query, _effective_threshold, _detected_method
                 )
 
                 if intent_result.confidence >= _effective_threshold:

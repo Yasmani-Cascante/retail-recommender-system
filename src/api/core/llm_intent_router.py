@@ -30,6 +30,22 @@ validacion nunca usado para ajustar perdian compras que hoy van bien ("un bikini
 que me llegue antes del sabado" -> envios). T1 no puede empeorar nada: solo actua
 donde hoy se entrega el menu. Criterio y resultados: DCT, 7.26 y 7.27.
 
+R-38 (02/12/2026): disparador T5p, configurable
+-----------------------------------------------
+INTENT_ROUTER_TRIGGER elige CUANDO se consulta al LLM (el prompt, el modelo, el limite
+de tiempo y el corte automatico son los mismos):
+  t1  (valor por defecto del codigo) solo lo que acabaria en el menu de ayuda.
+  t5p (valor de env-vars.yaml desde R-38) el LLM revisa TODO lo que hoy iria a una
+      pagina de ayuda o al saludo, salvo lo que deciden las reglas con confianza alta
+      (>= 0,8: patrones seguros, saludo puro de R-36, manchas de R-37). Lo que hoy va
+      a PRODUCTOS no se toca nunca ("p" = productos protegidos).
+Por que T5p: medido en un conjunto independiente escrito por otros modelos (Perplexity
+y Gemini, 240 consultas) con un criterio fijado antes de medir: 204/205 -> 222/223
+aciertos, 0 consultas perdidas frente a T1. La variante sin proteger productos (T5)
+perdia 19-22 compras ("camisas que no se arruguen" -> materiales). DCT, 7.41-7.45.
+Coste: el LLM pasa de ~24 % a ~56 % de los mensajes (~0,9 s y ~0,0002 USD cada uno).
+Vuelta atras sin desplegar codigo: INTENT_ROUTER_TRIGGER=t1.
+
 El prompt
 ---------
 Es EXACTAMENTE el prompt "v3" medido en el laboratorio (sha256 8691b753...). La
@@ -120,6 +136,28 @@ ROUTER_PROMPT_SHA256 = hashlib.sha256(ROUTER_SYSTEM_PROMPT.encode("utf-8")).hexd
 # Limite de tiempo por defecto (segundos). p50 medido 0,86 s y p95 1,2 s (27/11, 2 x 840 llamadas).
 DEFAULT_TIMEOUT_S = 3.0
 
+# ─── Disparador (R-38) ──────────────────────────────────────────────────────────
+TRIGGER_T1 = "t1"     # solo el menu de ayuda (R-32 M4)
+TRIGGER_T5P = "t5p"   # todo menos productos y reglas seguras (R-38)
+VALID_TRIGGERS = (TRIGGER_T1, TRIGGER_T5P)
+DEFAULT_TRIGGER = TRIGGER_T1   # el codigo, sin configuracion, se comporta como antes de R-38
+
+# Confianza a partir de la cual una decision de las REGLAS se considera segura y no se
+# consulta al LLM con T5p. Es el mismo 0,8 con el que el detector hibrido deja de
+# consultar a sklearn/MiniLM (hybrid_detector.py): por encima, la regla ya manda hoy.
+SAFE_RULE_CONFIDENCE = 0.8
+
+# Metodos del detector que son "reglas". "" aparece cuando el detector hibrido falla y el
+# handler cae al detector de reglas solo (mcp_conversation_handler, bloque ML): tambien
+# son reglas.
+RULE_METHODS = ("rule_based", "")
+
+# Ruta que el handler daria HOY al mensaje (antes de la capa LLM). Mismos nombres que el
+# laboratorio (r32_enrutado.py, ruta_del_handler) salvo el prefijo del tema.
+ROUTE_NOW_KB = "kb"               # una pagina de ayuda (o el menu, si el tema es "unknown")
+ROUTE_NOW_GREETING = "greeting"   # la plantilla de saludo
+ROUTE_NOW_PRODUCTS = "products"   # la busqueda de productos
+
 # Cliente reutilizado entre peticiones (mismo patron que kb_contextualizer: un singleton
 # conserva el pool TCP/TLS y evita pagar la conexion en cada mensaje).
 _router_client = None
@@ -163,6 +201,17 @@ def _router_timeout_s() -> float:
     except ValueError:
         return DEFAULT_TIMEOUT_S
     return value if value > 0 else DEFAULT_TIMEOUT_S
+
+
+def router_trigger() -> str:
+    """
+    INTENT_ROUTER_TRIGGER (t1 | t5p), leido en cada llamada como el interruptor.
+
+    Un valor desconocido o vacio usa t1 (el comportamiento conservador), para que un
+    error de escritura en la configuracion nunca amplie lo que decide el LLM.
+    """
+    value = (os.environ.get("INTENT_ROUTER_TRIGGER") or "").strip().lower()
+    return value if value in VALID_TRIGGERS else DEFAULT_TRIGGER
 
 
 def _env_number(name: str, default: float, minimum: float) -> float:
@@ -280,20 +329,73 @@ def should_rescue(intent_result: Optional[IntentDetectionResult], effective_thre
     )
 
 
+def current_route(intent_result: Optional[IntentDetectionResult], effective_threshold: float) -> str:
+    """
+    Ruta que el handler daria HOY al mensaje (ROUTE_NOW_*), sin la capa LLM.
+
+    Copia de la decision de mcp_conversation_handler.py justo despues de esta capa:
+      confianza >= umbral y INFORMATIONAL -> pagina de ayuda (o menu si el tema es "unknown")
+      confianza >= umbral y GREETING      -> plantilla de saludo
+      cualquier otro caso                 -> busqueda de productos
+    (TRANSACTIONAL, y tambien INFORMATIONAL/GREETING por debajo del umbral, van a productos.)
+    Es la misma funcion que usa el laboratorio (ruta_del_handler) para simular T5p.
+    """
+    if intent_result is None or intent_result.confidence < effective_threshold:
+        return ROUTE_NOW_PRODUCTS
+    if intent_result.primary_intent == IntentType.INFORMATIONAL:
+        return ROUTE_NOW_KB
+    if intent_result.primary_intent == IntentType.GREETING:
+        return ROUTE_NOW_GREETING
+    return ROUTE_NOW_PRODUCTS
+
+
+def should_route_with_llm(intent_result: Optional[IntentDetectionResult], effective_threshold: float,
+                          detected_method: str, trigger: str) -> bool:
+    """
+    ¿Se consulta al LLM para este mensaje?
+
+    t1  -> solo si acabaria en el menu de ayuda (should_rescue).
+    t5p -> (1) el menu de ayuda, siempre (asi T5p hace todo lo que hacia T1);
+           (2) nunca lo que hoy va a productos (protege las compras: ver R-38, T5 perdia 19-22);
+           (3) nunca una decision de las reglas con confianza >= 0,8 (patrones seguros,
+               saludo puro de R-36, manchas de R-37);
+           (4) el resto: paginas de ayuda decididas por sklearn/MiniLM o por reglas
+               debiles, y saludos detectados por MiniLM ("bonjour je veux suivre ma commande").
+    Diferencia con la simulacion de R-38: (1) y el saludo puro de reglas. En los 747
+    mensajes medidos no cambian ningun resultado (0 menus con reglas >= 0,8; los 4 saludos
+    puros de reglas recibian "none") [V, DCT 7.46]; ahorran una llamada en cada "hola".
+    """
+    if intent_result is None:
+        return False
+    if should_rescue(intent_result, effective_threshold):                       # (1)
+        return True
+    if trigger != TRIGGER_T5P:
+        return False
+    if current_route(intent_result, effective_threshold) == ROUTE_NOW_PRODUCTS:  # (2)
+        return False
+    if detected_method in RULE_METHODS and intent_result.confidence >= SAFE_RULE_CONFIDENCE:  # (3)
+        return False
+    return True                                                                  # (4)
+
+
 def apply_router_decision(intent_result: IntentDetectionResult, decision: RouterDecision) -> IntentDetectionResult:
     """
-    Devuelve el resultado de intencion que el handler debe usar despues del rescate.
+    Devuelve el resultado de intencion que el handler debe usar despues de la capa LLM.
 
-    - Tema de pagina  -> INFORMATIONAL con ese sub_intent (misma confianza: sigue
-                         entrando en la rama informativa, ahora con su pagina).
+    - Tema de pagina  -> INFORMATIONAL con ese sub_intent. La confianza no cambia: el
+                         mensaje ya pasaba el umbral (iba a una pagina, al menu o al
+                         saludo), asi que sigue entrando en la rama informativa, ahora con
+                         la pagina que eligio el LLM. Con T5p el resultado puede venir de
+                         un saludo (GREETING): por eso se fija tambien primary_intent.
     - product_search  -> TRANSACTIONAL / product_search (misma convencion que usa el
                          detector hibrido cuando el ML cambia la intencion a compra).
-    - Cualquier otra cosa (none, invalid, fallo) -> el MISMO objeto, sin cambios
-                         (el menu de ayuda, como antes).
+    - Cualquier otra cosa (none, invalid, fallo, corte abierto) -> el MISMO objeto, sin
+                         cambios (la ruta de hoy: menu, pagina o saludo, como antes).
     Nunca modifica el objeto recibido (model_copy crea uno nuevo).
     """
     if decision.route == ROUTE_ROUTER_TOPIC and decision.label in ROUTER_KB_TOPICS:
         return intent_result.model_copy(update={
+            "primary_intent": IntentType.INFORMATIONAL,
             "sub_intent": decision.label,
             "reasoning": f"LLM router (R-32 M4): topic={decision.label}; antes: {intent_result.reasoning}",
         })
@@ -330,12 +432,15 @@ def _get_router_client():
     return _router_client
 
 
-async def classify_unknown_route(query: str) -> RouterDecision:
+async def classify_unknown_route(query: str, trigger: str = TRIGGER_T1, before: str = "kb:unknown") -> RouterDecision:
     """
     Pregunta al LLM que pagina responde `query`. NUNCA lanza excepciones.
 
     Devuelve un RouterDecision y cuenta la decision en la metrica. El texto del
     cliente no se escribe en el log (solo su longitud): puede contener datos personales.
+    `trigger` y `before` (la ruta de hoy, p. ej. "kb:policy_return" o "greeting") solo van
+    al log, AL FINAL de la linea: los filtros de las metricas de la alerta buscan
+    "intent_llm_router route=failed" y "...breaker state=open" y no cambian (R-38).
     """
     start = time.perf_counter()
     if not _breaker_allows_call():
@@ -344,8 +449,8 @@ async def classify_unknown_route(query: str) -> RouterDecision:
         decision = RouterDecision(label="", route=ROUTE_ROUTER_BREAKER_OPEN, elapsed_ms=0.0)
         record_llm_route(USE_INTENT_ROUTER, decision.route)
         logger.info(
-            "intent_llm_router route=%s label=- ms=0 model=- error=- query_chars=%d",
-            decision.route, len(query or ""),
+            "intent_llm_router route=%s label=- ms=0 model=- error=- query_chars=%d trigger=%s before=%s",
+            decision.route, len(query or ""), trigger, before,
         )
         return decision
     try:
@@ -374,19 +479,44 @@ async def classify_unknown_route(query: str) -> RouterDecision:
     record_llm_route(USE_INTENT_ROUTER, decision.route)
     # Token fijo `intent_llm_router` para contar en Cloud Logging (como kb_unavailable_reply)
     logger.info(
-        "intent_llm_router route=%s label=%s ms=%.0f model=%s error=%s query_chars=%d",
+        "intent_llm_router route=%s label=%s ms=%.0f model=%s error=%s query_chars=%d trigger=%s before=%s",
         decision.route, decision.label or "-", decision.elapsed_ms, decision.model or "-",
-        decision.error or "-", len(query or ""),
+        decision.error or "-", len(query or ""), trigger, before,
     )
     return decision
+
+
+def _route_label(intent_result: IntentDetectionResult, effective_threshold: float) -> str:
+    """Ruta de hoy en texto para el log: "kb:<tema>", "greeting" o "products"."""
+    route = current_route(intent_result, effective_threshold)
+    return f"kb:{intent_result.sub_intent}" if route == ROUTE_NOW_KB else route
+
+
+async def route_with_llm(intent_result: Optional[IntentDetectionResult], query: str,
+                         effective_threshold: float, detected_method: str = "") -> Optional[IntentDetectionResult]:
+    """
+    Punto de entrada del handler (R-38). Si la capa esta encendida y el disparador
+    (INTENT_ROUTER_TRIGGER) dice que este mensaje se consulta, pregunta al LLM y devuelve
+    el resultado corregido. En cualquier otro caso devuelve `intent_result` tal cual, sin
+    llamar al LLM. `detected_method` es el metodo del detector hibrido (rule_based,
+    ml_fallback, miniml_semantic...) que el handler ya guarda en `_detected_method`.
+    """
+    if not is_router_enabled():
+        return intent_result
+    trigger = router_trigger()
+    if not should_route_with_llm(intent_result, effective_threshold, detected_method, trigger):
+        return intent_result
+    decision = await classify_unknown_route(query, trigger=trigger,
+                                            before=_route_label(intent_result, effective_threshold))
+    return apply_router_decision(intent_result, decision)
 
 
 async def rescue_if_unknown(intent_result: Optional[IntentDetectionResult], query: str,
                             effective_threshold: float) -> Optional[IntentDetectionResult]:
     """
-    Punto de entrada del handler: si el mensaje iba a acabar en el menu de ayuda y la
-    capa esta encendida, pregunta al LLM y devuelve el resultado corregido. En cualquier
-    otro caso devuelve `intent_result` tal cual (sin llamar al LLM).
+    Disparador T1 explicito (R-32 M4): si el mensaje iba a acabar en el menu de ayuda y la
+    capa esta encendida, pregunta al LLM. Se conserva para compatibilidad; el handler usa
+    route_with_llm desde R-38.
     """
     if not should_rescue(intent_result, effective_threshold) or not is_router_enabled():
         return intent_result

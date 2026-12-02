@@ -79,6 +79,11 @@ INTENT_ROUTER_TIMEOUT_S: "3"
 # 60 s (menu al instante); luego una llamada de prueba decide si se reanuda. Por instancia.
 INTENT_ROUTER_BREAKER_FAILURES: "3"
 INTENT_ROUTER_BREAKER_COOLDOWN_S: "60"
+# R-38 (02/12/2026): cuando se consulta al LLM. t1 = solo el menu de ayuda (R-32 M4); t5p = tambien
+# las paginas y saludos que no deciden las reglas con confianza alta; productos nunca se toca.
+# Medido en un conjunto independiente (Perplexity + Gemini): 204 -> 222 de 240, 0 perdidas (DCT 7.45).
+# Vuelta atras sin reconstruir: INTENT_ROUTER_TRIGGER: "t1".
+INTENT_ROUTER_TRIGGER: "t5p"
 GCS_BUCKET_NAME: "retail-recommendations-449216-tfidf-model"
 RECS_VISUAL_POOL_BASE: "100"
 RECS_MAX_ALTERNATIVES: "8"
