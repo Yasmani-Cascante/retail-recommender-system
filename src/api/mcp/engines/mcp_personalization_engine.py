@@ -313,6 +313,13 @@ class MCPPersonalizationEngine:
                 personalization_context, personalized_result,
                 detected_language=detected_language,  # FIX (19/04/2026): propagar idioma del router
             )
+            # R-40 v2 (04/12/2026): la frase de stock escrita por el codigo va ANTES del texto del LLM
+            # (D2 [Y 04/12]: es lo que el cliente pregunto). Un solo punto para todas las rutas del LLM
+            # (LFM, gpt-4o-mini, Claude, textos de reserva).
+            from src.api.core.stock_sentence import prepend_stock_sentence
+            conversational_response = prepend_stock_sentence(
+                personalized_result.get("_stock_sentence"), conversational_response
+            )
             
             # 5. Actualizar perfil con nuevos insights
             await self._update_personalization_profile(
@@ -338,7 +345,9 @@ class MCPPersonalizationEngine:
                     "cultural_adaptation": personalized_result.get("cultural_adaptation", {}),
                     "behavioral_insights": personalized_result.get("behavioral_insights", {}),
                     "market_optimization": personalized_result.get("market_optimization", {}),
-                    "processing_time_ms": processing_time
+                    "processing_time_ms": processing_time,
+                    # R-40: {"applied", "asked_sizes", "products", "with_data"} o None
+                    "stock_answer": personalized_result.get("_stock_answer"),
                 },
                 # conversation_enhancement preserved for API consumers that expect it,
                 # but populated with safe defaults since the response is now a string.
@@ -1422,10 +1431,88 @@ class MCPPersonalizationEngine:
         if _ctx_price_holder is not None:
             _recs_for_enrich.append(_ctx_price_holder)
 
-        await self._enrich_recommendations_lazy(
-            recommendations=_recs_for_enrich,
-            market_id=_market_id_for_enrich,
-        )
+        # R-40 v2 (04/12/2026): si el cliente pregunta por tallas o disponibilidad, el CODIGO escribe
+        # una frase de stock (core/stock_sentence.py) que va antes del texto del LLM. El LLM no recibe
+        # stock: en la Fase A (DCT 7.55), con el stock correcto en el prompt, gpt-4o-mini afirmo cosas
+        # falsas en el 5-7 % de las respuestas. Decision de Yasmani (03/12): mejor menos natural que falso.
+        #
+        # Pasos (solo si PRODUCT_STOCK_ANSWERS_ENABLED=true y el detector reconoce la pregunta):
+        #   1. IDs candidatos: producto en contexto (boton "Hablar sobre este producto" / pagina),
+        #      productos de este turno (hasta 8) y de los 3 turnos anteriores (D3 [Y 04/12]).
+        #   2. Titulo + stock de todos en UNA consulta (cache Redis 120 s), en paralelo con los precios.
+        #   3. resolve_products: de que producto habla (cascada [Y 03-04/12]).
+        #   4. build_stock_sentence: la frase (es/en/fr; sin cifras; "quedan pocas" = 1-3 unidades).
+        # Si no hay pregunta de stock, o el interruptor esta apagado, no cambia nada.
+        # Diseno: DCT 7.57.
+        from src.api.core.stock_question import detect_stock_question, stock_answers_enabled
+        from src.api.core.product_stock_answers import fetch_products_stock, stock_log_line
+        from src.api.core.stock_sentence import Product, build_stock_sentence, resolve_products
+
+        _r40_query = getattr(context.mcp_context, "current_query", None) or ""
+        _stock_question = detect_stock_question(_r40_query) if stock_answers_enabled() else None
+        _stock_note = ""   # linea para el prompt del LLM ("no hables de stock") si hay frase
+        if _stock_question is not None and _stock_question.asks:
+            _shown_recs = list(personalization_result.get("recommendations", []) or [])[:8]
+            # Producto en contexto (F-01): {"id", "title", ...}
+            _ctx_prod = getattr(context.mcp_context, "current_product_context", None) or {}
+            _ctx_pid = str(_ctx_prod.get("id") or "").strip() if isinstance(_ctx_prod, dict) else ""
+            # Productos de los 3 turnos anteriores, del mas reciente al mas antiguo (los turnos solo
+            # guardan IDs: el titulo llega en la misma consulta de stock)
+            _prev_ids: List[str] = []
+            for _turn in reversed(list(getattr(context.mcp_context, "turns", None) or [])[-3:]):
+                _ids = (getattr(_turn, "recommendations_provided", None)
+                        if not isinstance(_turn, dict) else _turn.get("recommendations_provided")) or []
+                _prev_ids.extend(str(i) for i in _ids)
+            _now_ids = [str(r.get("id") or "") for r in _shown_recs]
+
+            _, _stock_fetch = await asyncio.gather(
+                self._enrich_recommendations_lazy(
+                    recommendations=_recs_for_enrich,
+                    market_id=_market_id_for_enrich,
+                ),
+                fetch_products_stock(
+                    ([_ctx_pid] if _ctx_pid else []) + _now_ids + _prev_ids,
+                    self.shopify_client, self.redis_service or self.redis,
+                ),
+            )
+            _fetched = _stock_fetch.products
+
+            def _r40_product(pid: str, fallback_title: str = "") -> Optional["Product"]:
+                title = (_fetched.get(pid) or {}).get("title") or fallback_title
+                return Product(pid, title) if pid and title else None
+
+            _shown_now = [p for p in (_r40_product(str(r.get("id") or ""), str(r.get("title") or ""))
+                                      for r in _shown_recs) if p]
+            _shown_before = [p for p in (_r40_product(pid) for pid in _prev_ids) if p]
+            _ctx_product = (_r40_product(_ctx_pid, str(_ctx_prod.get("title") or ""))
+                            if _ctx_pid else None)
+            _resolution = resolve_products(_r40_query, _ctx_product, _shown_now, _shown_before)
+            _r40_lang = detected_language or self._detect_user_language(_r40_query)
+            _stock_sentence = build_stock_sentence(
+                _resolution, _shown_now, _stock_fetch.stock, _stock_question.sizes, _r40_lang, _r40_query,
+            )
+            logger.info(stock_log_line(_stock_question.sizes, _stock_fetch, _resolution.kind,
+                                       _resolution.reason, len(_resolution.products), len(_stock_sentence)))
+            if _stock_sentence:
+                personalization_result["_stock_sentence"] = _stock_sentence
+                _stock_note = (
+                    "\nLa disponibilidad por talla ya se le muestra al cliente en un texto aparte, justo antes "
+                    "del tuyo: NO hables de stock, tallas ni disponibilidad, y no la contradigas.\n"
+                )
+            # Marca para los metadatos (sondas) y para la cache de respuestas (el handler no cachea)
+            personalization_result["_stock_answer"] = {
+                "applied": bool(_stock_sentence),
+                "asked_sizes": list(_stock_question.sizes),
+                "resolution": _resolution.kind,
+                "named": [p.pid for p in _resolution.products],
+                "products": _stock_fetch.requested,
+                "with_data": len(_stock_fetch.stock),
+            }
+        else:
+            await self._enrich_recommendations_lazy(
+                recommendations=_recs_for_enrich,
+                market_id=_market_id_for_enrich,
+            )
 
         # Extraer precio CLP del producto actual (Shopify-autorizado, no conversion interna).
         # Si fallo (timeout / producto sin precios CL en Shopify), _ctx_ref_price_clp
@@ -1482,6 +1569,7 @@ class MCPPersonalizationEngine:
                 context, personalization_result,
                 user_language=_pre_user_language,
                 ctx_ref_price_clp=_ctx_ref_price_clp,
+                stock_block=_stock_note,   # R-40 v2: linea "no hables de stock" o ""
             )
         except Exception as _prompt_build_err:
             logger.error(
@@ -1507,6 +1595,7 @@ class MCPPersonalizationEngine:
                 f"El usuario busca: {current_query}\n"
                 f"Productos sugeridos: {rec_titles}\n"
                 "Recomienda de forma breve y personalizada."
+                + _stock_note   # R-40 v2: "no hables de stock" tambien en el prompt de emergencia
             )
 
         # ── RUTA LFM (si flag activo) ──────────────────────────────────────────
@@ -1629,6 +1718,7 @@ class MCPPersonalizationEngine:
                 context, personalization_result,
                 user_language=user_language,
                 ctx_ref_price_clp=_ctx_ref_price_clp,
+                stock_block=_stock_note,   # R-40 v2: linea "no hables de stock" o ""
             )
 
             # CLAUDE CALL con retry controlado por presupuesto de tiempo.
@@ -2655,8 +2745,15 @@ class MCPPersonalizationEngine:
         personalization_result: Dict[str, Any],
         user_language: str = "",
         ctx_ref_price_clp: float = 0.0,
+        stock_block: str = "",
     ) -> str:
         """Construye prompt de personalizacion para Claude.
+
+        R-40 v2 (04/12/2026): `stock_block` es una nota corta ("la disponibilidad ya se le muestra al
+        cliente aparte: no hables de stock") cuando el codigo escribe la frase de stock
+        (core/stock_sentence.py). Se inserta justo antes de la linea final "Respuesta directa sin
+        JSON:", para que sea lo ultimo que lee el modelo. Vacio = prompt identico al de antes de R-40.
+        (En v1, 02/12, aqui iba el stock completo; se retiro tras la Fase A, DCT 7.55.)
 
         FIX (22/03/2026): Prompt reducido de ~1800 tokens a ~400 tokens.
         El prompt original incluia historial completo serializado como JSON,
@@ -3109,7 +3206,11 @@ class MCPPersonalizationEngine:
         # FIX (18/04/2026): El logger.warning anterior estaba FUERA del guard
         # 'if product_ctx', causando TypeError cuando product_ctx es None
         # (usuario en búsqueda general, no en PDP). Movido al interior.
-        if product_ctx and product_ctx.get("stock_alert"):
+        # R-40 v2 (04/12/2026): si el codigo escribe la frase de stock (stock_block no vacio), el LLM NO
+        # recibe la alerta de F-05: le daria cifras exactas ("Solo quedan 4 unidades en talla M"), contra la
+        # politica de R-40 [Y 02/12], y podria contradecir la frase (DCT 7.58).
+        _r40_sentence_active = bool(stock_block)
+        if product_ctx and product_ctx.get("stock_alert") and not _r40_sentence_active:
             logger.warning(
                 "F-05 stock_alert_detected alert=%s handle=%s",
                 product_ctx["stock_alert"],
@@ -3190,8 +3291,15 @@ class MCPPersonalizationEngine:
                 f"Cuando respondas sobre tallas, material o características de ESTE producto, "
                 f"menciona su nombre al inicio para que el usuario sepa que estas hablando de "
                 f"este item especifico. Ejemplo: 'El {product_ctx['title']}...'\n"
-                f"NO menciones el stock o disponibilidad de este producto de forma proactiva "
-                f"-- solo si el usuario lo pregunta explicitamente. Si la query actual pide "
+                + (
+                    # R-40 v2 (04/12/2026): la disponibilidad ya la da la frase escrita por el codigo
+                    f"NO hables del stock ni de la disponibilidad de este producto: ya se le indica al "
+                    f"cliente aparte. "
+                    if _r40_sentence_active else
+                    f"NO menciones el stock o disponibilidad de este producto de forma proactiva "
+                    f"-- solo si el usuario lo pregunta explicitamente. "
+                )
+                + f"Si la query actual pide "
                 f"productos similares o de otra categoria, concentrate en los productos "
                 f"recomendados, NO en el estado de este producto (FIX 22/06/2026: el LLM "
                 f"abria sus respuestas hablando del stock agotado del producto actual en vez "
@@ -3536,6 +3644,15 @@ class MCPPersonalizationEngine:
                 f"- Destaca el producto mas relevante con su precio.\n"
                 f"Respuesta directa sin JSON:"
             )
+
+        # R-40: bloque de stock antes de la linea final (las tres ramas de arriba terminan en ella)
+        if stock_block:
+            _final_marker = "Respuesta directa sin JSON:"
+            _stripped = prompt.rstrip()
+            if _stripped.endswith(_final_marker):
+                prompt = _stripped[: -len(_final_marker)] + stock_block + _final_marker
+            else:
+                prompt += stock_block
 
         return prompt
     

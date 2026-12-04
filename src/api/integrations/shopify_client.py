@@ -1218,6 +1218,88 @@ class ShopifyIntegration:
         return context
 
 
+    # ======================================================================
+    # R-40: STOCK POR TALLA DE VARIOS PRODUCTOS (respuestas de la rama de productos)
+    # ======================================================================
+
+    async def get_products_stock_by_ids(
+        self,
+        product_ids: "list[str]",
+    ) -> "dict[str, dict]":
+        """
+        Titulo y stock por talla de varios productos en UNA sola consulta GraphQL. NUNCA lanza.
+
+        Uso (R-40, 02-04/12/2026): cuando el cliente pregunta por tallas o disponibilidad, el codigo
+        escribe la frase de stock (`core/stock_sentence.py`). Necesita, de cada producto mostrado en
+        este turno y en los 3 anteriores (y del producto en contexto), su TITULO (para saber de cual
+        habla el cliente: los turnos solo guardan IDs) y su stock por talla. Mismas reglas que F-05:
+        `_build_variant_inventory_map` (0 = agotado es un dato; sin dato != 0) y
+        `_extract_size_from_variant_title` ("S/M / NARANJO" -> "S/M", "TALLA UNICA / ROJO" -> "TALLA UNICA").
+
+        Coste de la consulta: Shopify limita cada consulta a 1.000 puntos. Con 32 productos y
+        `variants(first: 12)` el coste pedido queda por debajo de ~500 (el producto con mas tallas del
+        catalogo demo tiene 9: zapatos 35-41,5).
+
+        Args:
+            product_ids: IDs numericos de Shopify como texto (hasta 32; el resto se ignora).
+
+        Returns:
+            {"9978700071221": {"title": "Mini Vestido Kika Rojo", "inventory": {"S": 0, "M": 3, "L": 6}}, ...}
+            `inventory` vacio = Shopify no da dato de inventario (la frase dira "no puedo confirmarlo").
+            Un producto que Shopify no devuelve NO aparece. Ante cualquier error devuelve {} y la
+            respuesta sale sin frase de stock.
+        """
+        ids = []
+        for pid in product_ids or []:
+            pid = str(pid or "").strip()
+            if pid.isdigit() and pid not in ids:
+                ids.append(pid)
+        ids = ids[:32]
+        if not ids:
+            return {}
+        # nodes(ids:) devuelve los productos en el mismo orden; los que no existen vienen como null.
+        gql_query = """
+          query R40ProductStock($ids: [ID!]!) {
+            nodes(ids: $ids) {
+              ... on Product {
+                id
+                title
+                variants(first: 12) {
+                  nodes { title inventoryQuantity availableForSale }
+                }
+              }
+            }
+          }
+        """
+        try:
+            _hclient = _get_shopify_httpx_client()
+            response = await _hclient.post(
+                f"https://{self.shop_url}/admin/api/2025-01/graphql.json",
+                json={"query": gql_query, "variables": {"ids": [f"gid://shopify/Product/{pid}" for pid in ids]}},
+                headers={"Content-Type": "application/json", "X-Shopify-Access-Token": self.access_token},
+            )
+            response.raise_for_status()
+            data = response.json()
+            if data.get("errors"):
+                logging.warning(
+                    "[r40_stock] GraphQL errors: %s", [e.get("message") for e in data["errors"]][:3]
+                )
+                return {}
+            result: "dict[str, dict]" = {}
+            for node in (data.get("data") or {}).get("nodes") or []:
+                if not node or not node.get("id"):
+                    continue
+                pid = str(node["id"]).rsplit("/", 1)[-1]
+                result[pid] = {
+                    "title": str(node.get("title") or ""),
+                    "inventory": _build_variant_inventory_map((node.get("variants") or {}).get("nodes") or []),
+                }
+            return result
+        except Exception as e:  # red, timeout, JSON... -> respuesta sin frase de stock
+            logging.warning("[r40_stock] fetch failed (%s): %s", type(e).__name__, e)
+            return {}
+
+
 # ==========================================================================
 # F-05: HELPER FUNCTIONS PARA INVENTARIO Y ALERTAS DE STOCK
 # ==========================================================================

@@ -4081,9 +4081,19 @@ async def get_mcp_conversation_recommendations(
                             shown_products.extend(turn.recommendations_provided)
                     cache_context["shown_products"] = shown_products
                 
+                # R-40 v2 (04/12/2026): las preguntas de stock NO usan la cache de respuestas, ni para
+                # leer ni para escribir. La clave de esta cache no es la pregunta literal sino una
+                # "intencion" gruesa (DiversityAwareCache._extract_semantic_intent: cualquier pregunta
+                # con "vestido" -> la misma intencion). En el turno 1 de una sesion nueva, "¿tienen el
+                # vestido Kika rojo en M?" y "¿tienen el vestido Antonieta en S?" darian la MISMA clave y
+                # la segunda recibiria la frase de stock de la primera. Coste: esas respuestas se generan
+                # siempre (una llamada al LLM). DCT 7.58.
+                from src.api.core.stock_question import skip_response_cache
+                _r40_stock_question = skip_response_cache(conversation_query)
+
                 # ✅ PASO 1: Intentar obtener desde cache
                 logger.info("🔍 Checking personalization cache...")
-                cached_personalization = await personalization_cache.get_cached_personalization(
+                cached_personalization = None if _r40_stock_question else await personalization_cache.get_cached_personalization(
                     user_id=validated_user_id,
                     query=conversation_query,
                     context=cache_context,
@@ -4209,7 +4219,9 @@ async def get_mcp_conversation_recommendations(
                             "strategy_used": personalization_result.get("personalization_metadata", {}).get("strategy_used", "hybrid"),
                             "personalization_score": personalization_result.get("personalization_metadata", {}).get("personalization_score", 0.0),
                             "cache_hit": False,
-                            "diversification_applied": diversification_flag  # ✅ CORRECTED: Use actual diversification flag
+                            "diversification_applied": diversification_flag,  # ✅ CORRECTED: Use actual diversification flag
+                            # R-40: {"applied", "asked_sizes", "products", "with_data"} o None (para sondas y frontend)
+                            "stock_answer": (personalization_result.get("personalization_metadata") or {}).get("stock_answer"),
                         }
                     })
                     
@@ -4235,13 +4247,17 @@ async def get_mcp_conversation_recommendations(
                             final_response["metadata"]["recommendation_ids"] = []
                     
                     # ✅ PASO 3: Cachear resultado para futuras requests
-                    await personalization_cache.cache_personalization_response(
-                        user_id=validated_user_id,
-                        query=conversation_query,
-                        context=cache_context,
-                        response=personalization_result,
-                        ttl=300  # 5 minutos
-                    )
+                    # R-40 v2 (04/12/2026): una respuesta a una pregunta de stock no se guarda (ver PASO 1).
+                    if _r40_stock_question:
+                        logger.info("R-40: stock question, personalization cache skipped")
+                    else:
+                        await personalization_cache.cache_personalization_response(
+                            user_id=validated_user_id,
+                            query=conversation_query,
+                            context=cache_context,
+                            response=personalization_result,
+                            ttl=300  # 5 minutos (como antes de R-40)
+                        )
                     
                     logger.info("✅ MCP personalization completed and cached successfully")
                     

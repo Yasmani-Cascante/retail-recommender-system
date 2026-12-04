@@ -83,7 +83,16 @@ INTENT_ROUTER_BREAKER_COOLDOWN_S: "60"
 # las paginas y saludos que no deciden las reglas con confianza alta; productos nunca se toca.
 # Medido en un conjunto independiente (Perplexity + Gemini): 204 -> 222 de 240, 0 perdidas (DCT 7.45).
 # Vuelta atras sin reconstruir: INTENT_ROUTER_TRIGGER: "t1".
+# t1 comportamiento: el LLM solo actúa sobre lo que acabaría en el menú de ayuda
+# t5p: el LLM revisa todo lo que no va ya a productos ni lo deciden reglas seguras, el LLM revisa también las páginas de ayuda y los saludos dudosos
 INTENT_ROUTER_TRIGGER: "t5p"
+# R-40 (02-04/12/2026): cuando el cliente pregunta por tallas o disponibilidad (detector por reglas, es/en/fr),
+# el CODIGO escribe una frase con el stock real por talla, antes del texto del LLM (el LLM no recibe stock).
+# Identifica el producto: boton "Hablar sobre este producto" -> productos mostrados (3 turnos) -> categoria;
+# si no lo identifica, sugiere el boton. Sin cifras: disponible / agotada / quedan pocas (1-3 uds.).
+# Vuelta atras sin reconstruir: PRODUCT_STOCK_ANSWERS_ENABLED: "false". DCT 7.52-7.58.
+PRODUCT_STOCK_ANSWERS_ENABLED: "true"
+PRODUCT_STOCK_CACHE_TTL_S: "120"
 GCS_BUCKET_NAME: "retail-recommendations-449216-tfidf-model"
 RECS_VISUAL_POOL_BASE: "100"
 RECS_MAX_ALTERNATIVES: "8"
