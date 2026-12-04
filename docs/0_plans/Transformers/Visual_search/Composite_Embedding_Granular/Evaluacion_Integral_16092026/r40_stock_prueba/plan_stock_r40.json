@@ -1,0 +1,1360 @@
+[
+ {
+  "handle": "mini-vestido-kika-negro",
+  "titulo": "Mini Vestido Kika Negro",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "mini-vestido-kika-rojo",
+  "titulo": "Mini Vestido Kika Rojo",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "ROJO",
+  "nota": ""
+ },
+ {
+  "handle": "mini-vestido-kika-azul",
+  "titulo": "Mini Vestido Kika Azul Marino",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "mini-vestido-kika-rosado",
+  "titulo": "Mini Vestido Kika Rosado",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "ROSADO",
+  "nota": ""
+ },
+ {
+  "handle": "mini-vestido-kika-verde-1",
+  "titulo": "Mini Vestido Kika Verde",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "mini-vestido-de-fiesta-sibila-negro",
+  "titulo": "Mini Vestido Sibila Negro",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "mini-vestido-isabel-magenta",
+  "titulo": "Mini Vestido Isabel Magenta",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "FUCSIA",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-corto-dorado-cut-off",
+  "titulo": "Mini Vestido Lia Dorado",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "DORADO",
+  "nota": ""
+ },
+ {
+  "handle": "midi-vestido-emma-negro",
+  "titulo": "Midi Vestido Emma Negro",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "A",
+  "stock": {
+   "XS": 8,
+   "S": 7,
+   "M": 6,
+   "L": 5
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "midi-vestido-manuela-nude",
+  "titulo": "Vestido Manuela Nude (beige)",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "BEIGE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-midi-ileana-rojo",
+  "titulo": "Vestido Midi Ileana Rojo",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "C",
+  "stock": {
+   "XS": 1,
+   "S": 2,
+   "M": 1,
+   "L": 2
+  },
+  "color_opcion": "ROJO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-midi-ileana-verde",
+  "titulo": "Vestido Midi Ileana Verde",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "D",
+  "stock": {
+   "XS": 0,
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "midi-vestido-bea-rosado",
+  "titulo": "Midi Vestido Bea Rosado",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "ROSADO",
+  "nota": ""
+ },
+ {
+  "handle": "midi-vestido-manuela-azul-oscuro",
+  "titulo": "Vestido Manuela Azul Oscuro",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-helena-strapless-negro",
+  "titulo": "Vestido Helena Strapless Negro",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "maxi-vestido-venecia-rojo",
+  "titulo": "Maxi Vestido Venecia Rojo",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "ROJO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-antonieta-rojo",
+  "titulo": "Vestido Largo Antonieta Rojo",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "ROJO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-largo-ada-manga-larga-azul-royal",
+  "titulo": "Vestido Largo Ada Azul Royal",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "B",
+  "stock": {
+   "XS": 0,
+   "S": 4,
+   "M": 5,
+   "L": 3,
+   "XL": 0
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-alice-largo-burdeo",
+  "titulo": "Vestido Alice Largo Burdeo",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "BURDEO",
+  "nota": ""
+ },
+ {
+  "handle": "maxi-vestido-colomba-manga-larga-verde-petroleo",
+  "titulo": "Maxi Vestido Colomba Verde Petroleo",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 0,
+   "L": 3,
+   "XL": 0
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-maite-negro",
+  "titulo": "Vestido Largo Maite Negro",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-luna-flor-rojo-italiano",
+  "titulo": "Vestido Largo Luna Flor Rojo Italiano",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "B",
+  "stock": {
+   "XS": 0,
+   "S": 4,
+   "M": 5,
+   "L": 0
+  },
+  "color_opcion": "ROJO",
+  "nota": ""
+ },
+ {
+  "handle": "maxi-vestido-ale-fucsia",
+  "titulo": "Maxi Vestido Ale Fucsia",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "XS": 1,
+   "S": 2,
+   "M": 1,
+   "L": 2,
+   "XL": 1
+  },
+  "color_opcion": "FUCSIA",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-largo-adelaida-mostaza",
+  "titulo": "Vestido Largo Adelaida Mostaza",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "AMARILLO",
+  "nota": ""
+ },
+ {
+  "handle": "zapato-de-fiesta-terciopelo-bilbao-negro",
+  "titulo": "Zapato Terciopelo Bilbao Negro",
+  "tipo": "ZAPATOS",
+  "patron": "A",
+  "stock": {
+   "36": 8,
+   "37": 7,
+   "38": 6,
+   "39": 5,
+   "40": 4,
+   "41": 8
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "zapato-de-fiesta-terciopelo-malaga-negro",
+  "titulo": "Zapato Terciopelo Malaga Negro",
+  "tipo": "ZAPATOS",
+  "patron": "B",
+  "stock": {
+   "36": 0,
+   "37": 4,
+   "38": 5,
+   "39": 3,
+   "40": 4,
+   "41": 0
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "zapato-de-fiesta-terciopelo-bilbao-burdeo",
+  "titulo": "Zapato Terciopelo Bilbao Burdeo",
+  "tipo": "ZAPATOS",
+  "patron": "C",
+  "stock": {
+   "36": 1,
+   "37": 2,
+   "38": 1,
+   "39": 2,
+   "40": 1,
+   "41": 2
+  },
+  "color_opcion": "BURDEO",
+  "nota": ""
+ },
+ {
+  "handle": "zapato-de-fiesta-terciopelo-malaga-azul-piedra",
+  "titulo": "Zapato Terciopelo Malaga Azul Piedra",
+  "tipo": "ZAPATOS",
+  "patron": "D",
+  "stock": {
+   "36": 0,
+   "37": 0,
+   "38": 0,
+   "39": 3,
+   "40": 0,
+   "41": 0
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "zapato-de-fiesta-terciopelo-granada-taupe",
+  "titulo": "Zapato Terciopelo Granada Taupe",
+  "tipo": "ZAPATOS",
+  "patron": "A",
+  "stock": {
+   "36": 8,
+   "37": 7,
+   "38": 6,
+   "39": 5,
+   "40": 4,
+   "41": 8
+  },
+  "color_opcion": "CAFE",
+  "nota": ""
+ },
+ {
+  "handle": "blusa-ana-maria-halter-champagne",
+  "titulo": "Blusa Ana Maria Halter Champagne (beige)",
+  "tipo": "TOPS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "BEIGE",
+  "nota": ""
+ },
+ {
+  "handle": "blusa-ana-maria-halter-negro",
+  "titulo": "Blusa Ana Maria Halter Negro",
+  "tipo": "TOPS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "falda-pascuala-lycra-dupont-rojo",
+  "titulo": "Falda Pascuala Rojo",
+  "tipo": "FALDAS",
+  "patron": "D",
+  "stock": {
+   "TALLA UNICA": 2
+  },
+  "color_opcion": "ROJO",
+  "nota": ""
+ },
+ {
+  "handle": "falda-larga-de-fiesta-pascuala-lycra-dupont-azul-royal",
+  "titulo": "Falda Larga Pascuala Azul Royal",
+  "tipo": "FALDAS",
+  "patron": "A",
+  "stock": {
+   "TALLA UNICA": 6
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "aros-becca-dorado",
+  "titulo": "Aros Becca Dorado",
+  "tipo": "AROS",
+  "patron": "B",
+  "stock": {
+   "TALLA UNICA": 3
+  },
+  "color_opcion": "DORADO",
+  "nota": ""
+ },
+ {
+  "handle": "aros-dalia-beige",
+  "titulo": "Aros Dalia Gasa Beige",
+  "tipo": "AROS",
+  "patron": "C",
+  "stock": {
+   "TALLA UNICA": 1
+  },
+  "color_opcion": "BEIGE",
+  "nota": ""
+ },
+ {
+  "handle": "bolso-indio-aditi-flores-negro-dorado",
+  "titulo": "Bolso Indio Aditi Negro/Dorado",
+  "tipo": "CARTERAS",
+  "patron": "D",
+  "stock": {
+   "TALLA UNICA": 2
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "peludo-manuela-negro",
+  "titulo": "Peludo (chaqueta) Manuela Negro",
+  "tipo": "CHAQUETAS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "maxi-tapado-camila-plisado-negro",
+  "titulo": "Maxi Tapado Camila Plisado Negro",
+  "tipo": "KIMONOS",
+  "patron": "B",
+  "stock": {
+   "TALLA UNICA": 3
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "cinturon-indio-sansa-rosado",
+  "titulo": "Cinturon Indio Sansa Rosado",
+  "tipo": "CINTURONES",
+  "patron": "C",
+  "stock": {
+   "XS": 1,
+   "S": 2,
+   "M": 1,
+   "L": 2,
+   "XL": 1
+  },
+  "color_opcion": "ROSADO",
+  "nota": ""
+ },
+ {
+  "handle": "enterito-ines-celeste",
+  "titulo": "Enterito de Fiesta Ines Celeste",
+  "tipo": "ENTERITOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-midi-de-fiesta-adriana-una-manga-verde-oscuro",
+  "titulo": "Midi Adriana Una Manga Verde Oscuro",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-midi-de-fiesta-adriana-una-manga-terracota",
+  "titulo": "Midi Adriana Una Manga Terracota",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "NARANJO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-midi-de-fiesta-adriana-una-manga-rojo",
+  "titulo": "Midi Adriana Una Manga Rojo",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "ROJO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-midi-de-fiesta-adriana-una-manga-azul-royal",
+  "titulo": "Midi Adriana Una Manga Azul Royal",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-midi-de-fiesta-adriana-una-manga-verde-olivo",
+  "titulo": "Midi Adriana Una Manga Verde Olivo",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-valentina-estampado-fondo-rojo-y-fucsia",
+  "titulo": "Largo Valentina Estampado Rojo y Fucsia",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "FUCSIA",
+  "nota": "estampado: COLOR solo uno"
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-valentina-negro",
+  "titulo": "Largo Valentina Negro",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-valentina-verde-claro",
+  "titulo": "Largo Valentina Verde Claro",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-valentina-magenta",
+  "titulo": "Largo Valentina Magenta",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "MAGENTA",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-valentina-estampado-naranjo-fucsia",
+  "titulo": "Largo Valentina Estampado Naranjo/Fucsia",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "NARANJO",
+  "nota": "estampado: COLOR solo uno"
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-valentina-verde-limon",
+  "titulo": "Largo Valentina Verde Limon",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-valentina-estampado-fucsia-turquesa",
+  "titulo": "Largo Valentina Estampado Fucsia/Turquesa",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "TURQUESA",
+  "nota": "estampado: COLOR solo uno"
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-toscana-plisado-verde-oscuro",
+  "titulo": "Largo Toscana Plisado Verde Oscuro",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-toscana-plisado-rose-gold",
+  "titulo": "Largo Toscana Plisado Rose Gold",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "ROSADO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-toscana-plisado-verde",
+  "titulo": "Largo Toscana Plisado Verde",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-toscana-terracota",
+  "titulo": "Largo Toscana Terracota",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "NARANJO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-largo-juana-leopardo-verde",
+  "titulo": "Largo Juana Leopardo Verde",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-largo-juana-leopardo-azul-royal",
+  "titulo": "Largo Juana Leopardo Azul Royal",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-largo-juana-gasa-leopardo-fondo-cafe",
+  "titulo": "Largo Juana Gasa Leopardo Fondo Cafe",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "TALLA UNICA": 1
+  },
+  "color_opcion": "CAFE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-juana-leopardo-nude",
+  "titulo": "Largo Juana Leopardo Nude",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "BEIGE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-teresa-turquesa-oscuro",
+  "titulo": "Largo Teresa Turquesa Oscuro",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "A",
+  "stock": {
+   "XS": 8,
+   "S": 7,
+   "M": 6,
+   "L": 5,
+   "XL": 4,
+   "2XL": 8
+  },
+  "color_opcion": "TURQUESA",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-teresa-verde-oscuro",
+  "titulo": "Largo Teresa Verde Oscuro",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "B",
+  "stock": {
+   "XS": 0,
+   "S": 4,
+   "M": 5,
+   "L": 3,
+   "XL": 4,
+   "2XL": 0
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-teresa-pistacho",
+  "titulo": "Largo Teresa Pistacho",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "XS": 1,
+   "S": 2,
+   "M": 1,
+   "L": 2,
+   "XL": 1,
+   "2XL": 2
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "copy-of-vestido-largo-olivia-un-hombro-rojo",
+  "titulo": "Largo Olivia Un Hombro Rojo (copia, COLOR=ROJO)",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "ROJO",
+  "nota": "duplicado del siguiente"
+ },
+ {
+  "handle": "vestido-largo-olivia-un-hombro-rojo",
+  "titulo": "Largo Olivia Un Hombro Rojo (COLOR=BURDEO)",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "BURDEO",
+  "nota": "INCOHERENTE: titulo rojo, COLOR burdeo"
+ },
+ {
+  "handle": "vestido-de-fiesta-largo-olivia-un-hombro-negro",
+  "titulo": "Largo Olivia Un Hombro Negro",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-olivia-un-hombro-terracota",
+  "titulo": "Largo Olivia Un Hombro Terracota",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "NARANJO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-olivia-un-hombro-fucsia",
+  "titulo": "Largo Olivia Un Hombro Fucsia (COLOR=ROSADO)",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "ROSADO",
+  "nota": "INCOHERENTE: titulo fucsia, COLOR rosado"
+ },
+ {
+  "handle": "vestido-midi-de-fiesta-javiera-un-hombro-negro",
+  "titulo": "Midi Javiera Un Hombro Negro",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6,
+   "XL": 5
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-midi-de-fiesta-javiera-un-hombro-mostaza",
+  "titulo": "Midi Javiera Un Hombro Mostaza",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 5,
+   "XL": 0
+  },
+  "color_opcion": "AMARILLO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-midi-javiera-un-hombro-fucsia-1",
+  "titulo": "Midi Javiera Un Hombro Verde (handle dice fucsia)",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1,
+   "XL": 2
+  },
+  "color_opcion": "VERDE",
+  "nota": "INCOHERENTE: handle fucsia, titulo verde"
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-estela-estampado-fondo-azul-media-noche",
+  "titulo": "Largo Estela Fondo Azul Media Noche",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-largo-estela-crema",
+  "titulo": "Largo Estela Crema",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "BEIGE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-largo-estela-burdeo",
+  "titulo": "Largo Estela Burdeo (COLOR=ROJO)",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "ROJO",
+  "nota": "INCOHERENTE: titulo burdeo, COLOR rojo"
+ },
+ {
+  "handle": "vestido-largo-estela-fondo-blanco",
+  "titulo": "Largo Estela Fondo Blanco",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "BLANCO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-estela-floreado-azul",
+  "titulo": "Largo Estela Floreado Azul",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-largo-estela-verde-oscuro",
+  "titulo": "Largo Estela Verde Oscuro",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-midi-de-fiesta-manuela-magenta",
+  "titulo": "Midi Manuela Magenta",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "MAGENTA",
+  "nota": "otro producto con el mismo nombre: vestido-de-fiesta-midi-manuela-magenta"
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-manuela-satin-turquesa",
+  "titulo": "Largo Manuela Satin Turquesa",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1
+  },
+  "color_opcion": "TURQUESA",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-manuela-satin-rosado",
+  "titulo": "Largo Manuela Satin Rosado",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "S": 0,
+   "M": 3,
+   "L": 0
+  },
+  "color_opcion": "ROSADO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-largo-de-fiesta-manuela-satin-verde-oscuro",
+  "titulo": "Largo Manuela Satin Verde Oscuro",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-corto-de-fiesta-jacinta-manga-larga",
+  "titulo": "Corto Jacinta Manga Larga (verde; sin color en el titulo)",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 5,
+   "XL": 0
+  },
+  "color_opcion": "VERDE",
+  "nota": "color solo en COLOR"
+ },
+ {
+  "handle": "vestido-de-fiesta-corto-jacinta-manga-larga-palo-rosa",
+  "titulo": "Corto Jacinta Manga Larga Palo Rosa",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "C",
+  "stock": {
+   "S": 1,
+   "M": 2,
+   "L": 1,
+   "XL": 2
+  },
+  "color_opcion": "ROSADO",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-de-fiesta-largo-carol-mocha",
+  "titulo": "Largo Carol Mocha",
+  "tipo": "VESTIDOS LARGOS",
+  "patron": "D",
+  "stock": {
+   "XS": 0,
+   "S": 0,
+   "M": 3,
+   "L": 0,
+   "XL": 0
+  },
+  "color_opcion": "CAFE",
+  "nota": ""
+ },
+ {
+  "handle": "vestido-midi-molly-rosado",
+  "titulo": "Midi Molly Rosado",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "A",
+  "stock": {
+   "XS": 8,
+   "S": 7,
+   "M": 6,
+   "L": 5
+  },
+  "color_opcion": "ROSADO",
+  "nota": ""
+ },
+ {
+  "handle": "mini-vestido-kika-mostaza",
+  "titulo": "Mini Vestido Kika Mostaza",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "AMARILLO",
+  "nota": ""
+ },
+ {
+  "handle": "zapato-de-fiesta-terciopelo-malaga-taupe",
+  "titulo": "Zapato Terciopelo Malaga Taupe",
+  "tipo": "ZAPATOS",
+  "patron": "C",
+  "stock": {
+   "36": 1,
+   "37": 2,
+   "38": 1,
+   "39": 2,
+   "40": 1,
+   "41": 2
+  },
+  "color_opcion": "CAFE",
+  "nota": ""
+ },
+ {
+  "handle": "zapato-de-fiesta-terciopelo-bilbao-azul-piedra",
+  "titulo": "Zapato Terciopelo Bilbao Azul Piedra",
+  "tipo": "ZAPATOS",
+  "patron": "D",
+  "stock": {
+   "35": 0,
+   "36": 0,
+   "37": 0,
+   "38": 3,
+   "39": 0,
+   "40": 0,
+   "41": 0
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "zapato-de-fiesta-terciopelo-alicante-burdeo",
+  "titulo": "Zapato Terciopelo Alicante Burdeo",
+  "tipo": "ZAPATOS",
+  "patron": "A",
+  "stock": {
+   "36": 8,
+   "37": 7,
+   "38": 6,
+   "39": 5,
+   "40": 4,
+   "41": 8
+  },
+  "color_opcion": "BURDEO",
+  "nota": ""
+ },
+ {
+  "handle": "zapato-de-fiesta-terciopelo-alicante-taupe",
+  "titulo": "Zapato Terciopelo Alicante Taupe",
+  "tipo": "ZAPATOS",
+  "patron": "B",
+  "stock": {
+   "36": 0,
+   "37": 4,
+   "38": 5,
+   "39": 3,
+   "40": 4,
+   "41": 0
+  },
+  "color_opcion": "CAFE",
+  "nota": ""
+ },
+ {
+  "handle": "aros-becca-plateado",
+  "titulo": "Aros Becca Plateado",
+  "tipo": "AROS",
+  "patron": "C",
+  "stock": {
+   "TALLA UNICA": 1
+  },
+  "color_opcion": "PLATEADO",
+  "nota": ""
+ },
+ {
+  "handle": "aros-diana-piedras-azul",
+  "titulo": "Aros Diana Piedras Azul",
+  "tipo": "AROS",
+  "patron": "D",
+  "stock": {
+   "TALLA UNICA": 2
+  },
+  "color_opcion": "AZUL",
+  "nota": ""
+ },
+ {
+  "handle": "aros-diana-piedras-negro",
+  "titulo": "Aros Diana Piedras Negro",
+  "tipo": "AROS",
+  "patron": "A",
+  "stock": {
+   "TALLA UNICA": 6
+  },
+  "color_opcion": "NEGRO",
+  "nota": ""
+ },
+ {
+  "handle": "aros-diana-piedras-verde",
+  "titulo": "Aros Diana Piedras Verde",
+  "tipo": "AROS",
+  "patron": "B",
+  "stock": {
+   "TALLA UNICA": 3
+  },
+  "color_opcion": "VERDE",
+  "nota": ""
+ },
+ {
+  "handle": "aros-diana-piedras-rosado",
+  "titulo": "Aros Diana Piedras Rosado",
+  "tipo": "AROS",
+  "patron": "C",
+  "stock": {
+   "TALLA UNICA": 1
+  },
+  "color_opcion": "ROSADO",
+  "nota": ""
+ },
+ {
+  "handle": "aros-alma-brillos-grafito",
+  "titulo": "Aros Alma Brillos Grafito (COLOR=NEGRO)",
+  "tipo": "AROS",
+  "patron": "D",
+  "stock": {
+   "TALLA UNICA": 2
+  },
+  "color_opcion": "NEGRO",
+  "nota": "nombre comercial sin familia"
+ },
+ {
+  "handle": "aros-alma-brillos-rose-gold",
+  "titulo": "Aros Alma Brillos Rose Gold (COLOR=DORADO)",
+  "tipo": "AROS",
+  "patron": "A",
+  "stock": {
+   "TALLA UNICA": 6
+  },
+  "color_opcion": "DORADO",
+  "nota": "Rose Gold -> DORADO aqui, ROSADO en otros"
+ },
+ {
+  "handle": "aros-alma-brillos-plateado",
+  "titulo": "Aros Alma Brillos Plateado",
+  "tipo": "AROS",
+  "patron": "B",
+  "stock": {
+   "TALLA UNICA": 3
+  },
+  "color_opcion": "PLATEADO",
+  "nota": ""
+ },
+ {
+  "handle": "aros-de-fiesta-luna-flor-ivory",
+  "titulo": "Aros Luna Flor Ivory (COLOR=BLANCO)",
+  "tipo": "AROS",
+  "patron": "C",
+  "stock": {
+   "TALLA UNICA": 1
+  },
+  "color_opcion": "BLANCO",
+  "nota": ""
+ },
+ {
+  "handle": "aros-de-fiesta-luna-flor-rose_gold",
+  "titulo": "Aros Luna Flor Rose Gold (COLOR=ROSADO)",
+  "tipo": "AROS",
+  "patron": "D",
+  "stock": {
+   "TALLA UNICA": 2
+  },
+  "color_opcion": "ROSADO",
+  "nota": "Rose Gold -> ROSADO aqui, DORADO en otros"
+ },
+ {
+  "handle": "mini-vestido-de-fiesta-sibila-violeta",
+  "titulo": "Mini Vestido Sibila Violeta",
+  "tipo": "VESTIDOS CORTOS",
+  "patron": "A",
+  "stock": {
+   "S": 8,
+   "M": 7,
+   "L": 6
+  },
+  "color_opcion": "MORADO",
+  "nota": "familia Sibila (negro + violeta)"
+ },
+ {
+  "handle": "midi-vestido-augusta-lila",
+  "titulo": "Midi Vestido Augusta Lila",
+  "tipo": "VESTIDOS MIDIS",
+  "patron": "B",
+  "stock": {
+   "S": 0,
+   "M": 4,
+   "L": 0
+  },
+  "color_opcion": "MORADO",
+  "nota": "Lila -> MORADO aqui"
+ },
+ {
+  "handle": "aros-clementina-ivory",
+  "titulo": "Aros Clementina Ivory",
+  "tipo": "AROS",
+  "patron": "C",
+  "stock": {
+   "TALLA UNICA": 1
+  },
+  "color_opcion": "IVORY",
+  "nota": "Ivory -> IVORY aqui, BLANCO en otros"
+ }
+]

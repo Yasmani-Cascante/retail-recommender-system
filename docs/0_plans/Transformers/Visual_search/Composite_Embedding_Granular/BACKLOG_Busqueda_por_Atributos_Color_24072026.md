@@ -54,3 +54,27 @@ A diferencia de `product_type` (vocabulario específico de cada merchant, ya nos
 ## 5. Primer paso sugerido cuando se retome (no ahora)
 
 Antes de cualquier código: confirmar en Shopify Admin cómo está representado el color en el catálogo real (igual que se hizo para `CLUTCH` el 24/07 — revisar directamente en vez de asumir). Eso determina si 3.3 (red de seguridad) es viable desde el día uno o si primero hay que mejorar el tageo de color en el catálogo.
+
+---
+
+## 6. Actualización 02/12/2026 — paso 5 hecho: cómo está representado el color en Shopify
+
+**Origen:** R-40 (respuestas con stock por talla), al preparar el stock de prueba de la tienda demo. El detalle completo y las cifras están en `Evaluacion_Integral_16092026/DCT_Fidelidad_Reformulacion_KB_23112026.md`, sección 7.50.
+
+**Verificado** [Shopify Admin GraphQL, muestra de ~320 productos activos de 1.551]:
+
+1. **Un producto = un color.** La opción de variante `COLOR` tiene siempre un único valor; la talla es la única opción que varía. "Ese vestido en verde" es **otro producto**, no otra variante.
+2. **El color está en cuatro sitios que no siempre coinciden:**
+   - **Opción `COLOR`**: familia normalizada, siempre presente, 18 valores en la muestra (NEGRO, BLANCO, IVORY, BEIGE, ROJO, BURDEO, ROSADO, FUCSIA, MAGENTA, MORADO, AZUL, TURQUESA, VERDE, AMARILLO, NARANJO, CAFE, DORADO, PLATEADO). **Es la mejor base para la red de seguridad (3.3).**
+   - **Título**: nombre comercial ("Terracota", "Calipso", "Nude", "Champagne", "Grafito", "Pistacho", "Mocha", "Palo Rosa"); algunos títulos no llevan color.
+   - **Tags**: a veces la familia, a veces el nombre comercial; a veces contradicen el título u opción ("Isabel Magenta" → tag ROSADO, `COLOR`=FUCSIA) o traen dos colores (BEIGE y NEGRO); algunos productos sin tag de color.
+   - **Handle**: no fiable (`...javiera-un-hombro-fucsia-1` es el vestido verde).
+3. **Incoherencias título ↔ `COLOR`** (ejemplos): "Olivia Un Hombro Rojo" → BURDEO (su copia → ROJO); "Estela Burdeo" → ROJO; "Lila" → MORADO o ROSADO; "Rose Gold" → DORADO o ROSADO; "Ivory" → BLANCO o IVORY; "Canela" → NARANJO o ROJO; "Turquesa Oscuro" → TURQUESA, VERDE o NARANJO.
+4. **Estampados multicolor** ("Naranjo/Turquesa"): `COLOR` guarda solo uno.
+5. **Sin metacampo estándar de color** (`shopify.color-pattern` vacío).
+
+**Qué cambia para este backlog:**
+- La red de seguridad (3.3) **sí es viable desde el día uno** usando `COLOR`, pero con dos piezas que hay que diseñar: un **mapa de sinónimos** del lenguaje del cliente a la familia ("terracota" → NARANJO, "nude"/"champagne" → BEIGE, "vino"/"burdeo" → BURDEO; "lila" y "rose gold" son ambiguos) y una **tolerancia a datos mal etiquetados** (pocos, pero reales).
+- Como cada color es un producto, "similar pero en verde" tiene un camino más simple que el blend de embeddings en muchos casos: **mismo modelo** (mismo nombre base en el título) **con `COLOR`=VERDE**. Vale la pena probarlo en el mini-POC (3.2) junto al composite.
+
+**Datos de prueba (R-40; plan de 02/12, pendiente de aplicar):** stock en 103 productos de la tienda demo con **familias completas de un mismo modelo en varios colores** (Kika ×6, Valentina ×7, Adriana ×5, Olivia Un Hombro ×5, Estela ×6, Manuela ×6, Toscana ×4, Juana Leopardo ×4, Teresa ×3, Javiera ×3, zapatos Terciopelo ×9, aros Diana/Alma/Luna Flor), las 18 familias de `COLOR` representadas y **4 productos incoherentes a propósito** para probar la red de seguridad. Lista: `plan_stock_r40.json` (laboratorio de R-40; resumida en el DCT, 7.50).

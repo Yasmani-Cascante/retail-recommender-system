@@ -83,9 +83,14 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-37 | **Preguntas de manchas y cuidado que no llegan a la pagina de cuidado** [V, laboratorio 28/11, 7.35]: en ingles, el patron de compra `\b(take|get)\b` reconoce "get" en "how do i get it out" y la proteccion del detector hibrido impide que sklearn o el LLM lo corrijan (-> productos); en espanol faltan palabras clave de cuidado (mancha, quitar, sacar, desteñir, encoger) y MiniLM decide (-> tallas). En los conjuntos: 3 de 6 consultas de manchas fallan; 26 de 33 preguntas de cuidado aciertan | Media (preguntas de cuidado habituales; el cliente recibe productos o la guia de tallas) | **Desplegado y validado el 30/11** en `00352-wlw` (7.37-7.40): regla previa de manchas; sondas 12 -> 18 de 20, 20/20 como se predijo, 0 empeoran |
 | R-39 | **La primera peticion tras un rato sin trafico tarda ~100-120 s** [V, cuatro veces]: 111,9 s (28/11, 02:00, `00349-88s`), 103,3 s (30/11, 11:05, `00351-8xn`), 121,9 s (02/12, 15:39, `00352-wlw`) y **115,9 s (02/12, 16:44, `00353-9cm`, tras solo ~38 min sin trafico)**; la primera tras horas o minutos sin trafico; la primera despues de un despliegue tarda 2-4 s. El servicio tiene `minScale=0` (decision de coste para la fase previa al lanzamiento, GCP_Cost_Analysis 02/06/2026), pero ese analisis suponia arranques en frio de 8-15 s, no ~100 s | Alta cuando haya clientes (el primer cliente tras un periodo sin trafico esperaria ~100 s o el widget daria error); nula hoy (tienda de demostracion) | Registrado; antes del lanzamiento: medir de que se compone el arranque (logs de inicio) y decidir `minScale=1` o un calentamiento programado (accion 5 de GCP_Cost_Analysis) |
 | R-38 | **Evaluar T5 (el LLM decide casi todo) con el codigo actual y con un conjunto parecido al trafico real** (decision [Y] 01/12: empezar por el paso 1, sin coste) | Media (calidad: errores "seguros" que T1 no ve) | Paso 1 hecho (7.41): T5p 429 -> 475 de 507 con 3 perdidas (2 ambiguas). Paso 2 hecho (7.45): en el conjunto independiente **T5p cumple el criterio de 7.42** en las dos repeticiones (T1 204/205 -> T5p 222/223 de 240, 0 perdidas); T5 no (19-22 compras perdidas). **Desplegado y validado** (7.47): `00353-9cm` (commits `9a457ef` codigo, `e535848` DCT): 27/27 sondas como predijo el laboratorio, correctas 17 -> 25, 0 empeoran, 15 llamadas al LLM (previsto 15). Latencia en caliente medida (7.48): el LLM anade ~0,6-1 s solo a los mensajes que consulta; lo demas vuelve a la linea base. **Cerrado**: T5p queda en produccion |
-| R-40 | **Una pregunta sobre UN producto concreto nombrado fuera de su ficha no recibe una respuesta directa** [V, lectura de codigo 02/12; detectado al revisar las etiquetas de R-38, caso D]: "¿que tallas tienen del abrigo beige?" o "quiero el vestido rojo en S, esta disponible?" van hoy a productos (una lista) o a la pagina general de disponibilidad; ninguna de las dos responde "si, el abrigo beige esta en S y M". El sistema ya sabe dar esa respuesta cuando el cliente esta en la ficha (`get_product_context(handle)` + F-05 `_build_availability_context_block`, solo con `validated_product_id`); falta resolver el producto nombrado ("el abrigo beige" = uno; "abrigos beige" = una categoria) y reutilizar ese camino | Media (calidad: es una de las consultas mas frecuentes en moda; ~4-6 % del conjunto independiente) | Registrado [Y 02/12]; **justo despues de R-38**. Medir la respuesta (dato correcto), no solo la ruta |
+| R-40 | **Una pregunta sobre UN producto concreto nombrado fuera de su ficha no recibe una respuesta directa** [V, lectura de codigo 02/12; detectado al revisar las etiquetas de R-38, caso D]: "¿que tallas tienen del abrigo beige?" o "quiero el vestido rojo en S, esta disponible?" van hoy a productos (una lista) o a la pagina general de disponibilidad; ninguna de las dos responde "si, el abrigo beige esta en S y M". El sistema ya sabe dar esa respuesta cuando el cliente esta en la ficha (`get_product_context(handle)` + F-05 `_build_availability_context_block`, solo con `validated_product_id`); falta resolver el producto nombrado ("el abrigo beige" = uno; "abrigos beige" = una categoria) y reutilizar ese camino | Media (calidad: es una de las consultas mas frecuentes en moda; ~4-6 % del conjunto independiente) | **En curso** (7.49, 02/12): investigado; alcance decidido [Y]: el redactor de productos recibe el stock real por talla de los productos mostrados; stock de prueba en 103 productos de la tienda demo **aplicado y verificado** (7.51); diseno (7.52) y decisiones [Y] (7.53); Fase A (v1, el LLM redacta el stock): **no cumple (a)** (7.55). **v2: la frase la escribe el codigo** [Y 03-04/12] (7.57), implementada en el laboratorio (7.58). **Fase A2 + A2b: cumple el criterio completo en el laboratorio** (0 afirmaciones falsas, 100 % con el dato, controles 60/60; 7.59-7.60). Paquete de despliegue listo (7.61); pendiente de ejecutar |
 | R-41 | **Respuestas combinadas: productos + una frase de la politica** ("zapatillas con envio gratis", "un vestido que pueda devolver", "que llegue antes del sabado") [registrado 02/12, casos A y B de 7.44]: hoy el cliente ve productos sin la condicion que pidio | Media (~10 % del conjunto independiente) | Registrado [Y 02/12]; despues de R-38 y R-40. Si se adopta T5p, el LLM podria devolver una segunda etiqueta (producto + tema). Necesita una bateria de fidelidad: el redactor de productos no debe inventar politicas ("todas tienen envio gratis" cuando hay minimo) |
-| R-42 | **Pregunta de aclaracion en los casos de verdad ambiguos** ("me llego un bolso con el cierre roto": ¿llego danado o se rompio con el uso?) [registrado 02/12, caso C de 7.44] | Baja-media (~2-5 %) | Registrado [Y 02/12]; con trafico real (estado entre mensajes, opciones en el widget, riesgo de preguntar de mas). Alternativa intermedia: que la respuesta de una pagina enlace a la otra (toca el prompt de reformulacion: volver a medir fidelidad) |
+| R-42 | **Pregunta de aclaracion en los casos de verdad ambiguos** ("me llego un bolso con el cierre roto": ¿llego danado o se rompio con el uso?) [registrado 02/12, caso C de 7.44] | Baja-media (~2-5 %) | Registrado [Y 02/12]; con trafico real (estado entre mensajes, opciones en el widget, riesgo de preguntar de mas). Alternativa intermedia: que la respuesta de una pagina enlace a la otra (toca el prompt de reformulacion: volver a medir fidelidad). **Mejora futura** [Y 02/12]: no se implementa en esta sesion |
+| R-43 | **Inventario simulado con numeros aleatorios en los endpoints REST de productos** [V, lectura de codigo 02/12]: `src/api/inventory/inventory_service.py::_fetch_shopify_product` devuelve `inventory_quantity = random.randint(0, 50)`, y `routers/products_router.py` lo usa en `/products` (enriquecer y filtrar disponibles) y en otro listado. El chat NO lo usa (el stock del chat sale de Shopify GraphQL: `get_product_context_by_handle`). Riesgo: cualquier pantalla o cliente que use esos endpoints muestra disponibilidad inventada | Media (veracidad, si algo los consume) | Registrado; comprobar si el widget o la tienda llaman a esos endpoints y, si si, sustituir por el stock real o quitar el enriquecimiento. No se toca en R-40 |
+| R-44 | **La busqueda no tiene en cuenta el stock ni la talla pedida** [V, lectura de codigo 02/12, diseno de R-40]: "¿tienen vestidos rojos en S?" puede mostrar vestidos rojos sin la S. Con R-40 la respuesta lo dira con honestidad, pero seria mejor mostrar primero los que si la tienen | Media (calidad de la busqueda) | Registrado; despues de R-40 (cambia el orden de los resultados: medir con cuidado) |
+| R-45 | **El redactor de productos no recibe la pregunta actual del cliente** [V, lectura de codigo 03/12]: `routers/mcp_router.py` llama a `get_mcp_conversation_recommendations` (l. 997, que llama al redactor) ANTES de guardar el turno (`add_conversation_turn_with_recommendations`, l. 1035). El prompt solo lleva el historial de los turnos ANTERIORES ("(primera consulta del usuario)" en el primer mensaje) y `current_query` solo se usa para una comprobacion interna. El texto pide "por que estos productos son ideales para su busqueda" sin decirle cual fue la busqueda; el modelo lo deduce de los titulos | Media (calidad de todas las respuestas de productos; en R-40 impide responder por el producto nombrado) | Registrado. En R-40 se mide una variante que anade la pregunta SOLO al bloque de stock (`PRODUCT_STOCK_INCLUDE_QUESTION`, 7.54). Arreglarlo para todas las respuestas cambia todos los textos de productos: medir aparte |
+| R-40b | **F-05 (disponibilidad del producto en contexto: pagina o boton) pasa a usar la frase de stock de R-40** [Y 03/12, opcion A]. Hoy F-05: cifras exactas con umbral 5; con alerta oculta al redactor las tallas con 6 o mas unidades y las agotadas (7.56); bloque de alerta solo en es/en. Conservar la talla habitual de la clienta (F-02) y el texto fijo de agotado total | Media (respuestas incompletas o falsas posibles en la ruta mas fiable) | Segundo despliegue, despues de R-40; medicion propia |
+| R-46 | **Colision de claves en la cache de respuestas personalizadas** [V, lectura de codigo 04/12; H: que el user_id del widget se conserve entre sesiones]. La clave (`DiversityAwareCache._generate_diversity_aware_key`) no usa la pregunta literal sino una "intencion" gruesa (`_extract_semantic_intent`: toda pregunta con "vestido" -> `initial_<categoria>`), mas usuario, numero de turno, productos ya mostrados y mercado. En el turno 1 de una sesion nueva (sin productos mostrados), dos preguntas distintas de la misma categoria comparten clave y la segunda recibe la respuesta (texto y productos) de la primera durante el TTL (300 s) | Media (respuestas y productos de otra pregunta) | R-40 lo evita para las preguntas de stock (no usan esa cache). El caso general queda registrado: medir en produccion cuantas veces ocurre antes de cambiar la clave |
 | R-26 | **El servicio de embeddings usa un modelo que Liquid marca como obsoleto**: `LiquidAI/LFM2-ColBERT-350M` (`colbert_retriever.py` L27); sucesor `LFM2.5-ColBERT-350M` [V, liquid.ai/models]. Los pesos se descargan al construir la imagen (Dockerfile L58) y en ejecucion no hay descarga: no afecta al servicio actual [V]. La proxima construccion de la imagen depende de que Hugging Face siga sirviendo los pesos obsoletos [H] | Baja | Registrado. "Retirar el codigo LFM" (R-8) no incluye esta parte: la fase C de ColBERT esta activa (`LFM_COLBERT_ENABLED=true`) |
 
 Observaciones:
@@ -2099,6 +2104,739 @@ Lectura:
 correctas) y con un coste de latencia acotado a los mensajes que consulta. Vuelta atras disponible sin
 desplegar codigo: `INTENT_ROUTER_TRIGGER=t1`.
 
+### 7.49 R-40 (pregunta sobre un producto concreto): investigacion y alcance (02/12)
+
+Contexto: Yasmani fija el orden R-40 -> R-41; R-42 queda como mejora futura y R-39 (arranque en frio) ira en una sesion
+dedicada [Y 02/12].
+
+**Como responde hoy el sistema** [V, lectura de codigo]:
+- **Rama de productos**: el redactor (`MCPPersonalizationEngine`) recibe de cada producto mostrado solo "titulo -
+  precio" (`mcp_personalization_engine.py`, ~l. 4991). Ademas tiene una instruccion explicita: "PROHIBIDO afirmar ...
+  cualquier cosa sobre stock o disponibilidad: NO LO SABES" (~l. 3334). A "¿que tallas tiene el vestido Antonieta
+  rojo?" responde con productos, sin tallas.
+- **Ficha del producto** (con `validated_product_id`): `ProductContextService.get_product_context(handle)` ->
+  `shopify_client.get_product_context_by_handle` trae, por GraphQL, el inventario de cada variante
+  (`variant_inventory`, p. ej. `{"S": 2, "M": 0}`), la alerta de stock y el estado. Tiene cache en Redis de 300 s y
+  un limite de 10 s. F-05 (`_build_availability_context_block`, `_build_stock_alert_block`) redacta "disponible en S
+  y M", "quedan pocas" o "agotado". **Esta es la pieza que se reutiliza.**
+- **R-43 (nuevo)**: `inventory/inventory_service.py` simula el inventario con `random.randint(0, 50)`. Lo usan los
+  endpoints REST `/products`, no el chat. Registrado aparte.
+
+**Catalogo de la tienda demo** [V, Shopify Admin GraphQL]:
+- 3.045 productos, 1.551 activos. Es ropa de **fiesta**: 610 vestidos largos, 29 zapatos, aros, cinturones,
+  enteritos, faldas, tops... **No hay abrigos.**
+- **Cada color es un producto distinto**: el color va en el titulo ("Vestido Largo de Fiesta Antonieta Rojo"). La
+  talla es la variante (opcion `TALLA`: S/M/L, XS-XL, 36-41 o TALLA UNICA).
+- **Solo 2 productos activos tienen stock**: Romper Olivia rojo (S: 2) y rosado (XS, S, M: 1), los de las pruebas de
+  F-05. Los otros 1.549 estan a 0, con politica `DENY` (no se venden sin stock). Algunas variantes tienen inventario
+  negativo (-1, -2).
+- Tres sucursales: Sucursal 1 Santiago y Sucursal 2 Santiago (atienden pedidos online) y Vina del Mar.
+- Consecuencia: con el inventario real, R-40 responderia "agotado" casi siempre. No se podria probar ni ensenar.
+
+**Decisiones [Y 02/12]**:
+1. **Inventario**: asignar stock de prueba a ~40 productos (lo hago yo, previa aprobacion de la lista exacta).
+2. **Alcance**: "stock de lo mostrado". Cuando la rama de productos muestra resultados, el redactor recibe el stock
+   real por talla de cada uno y responde con datos si el cliente pregunta por tallas o disponibilidad. Cubre "el
+   vestido Antonieta rojo" (un producto) y "¿tienen vestidos rojos en S?" (varios) sin tener que adivinar un unico
+   producto. Fuera de alcance por ahora: "¿lo tienen en M?" referido a un producto de un turno anterior.
+
+**Plan de stock** (`/home/claude/lab/r40/plan_stock_r40.py` -> `plan_stock_r40.json`): 40 productos de 12 tipos, en
+colores variados (5 con beige o nude) y sin variantes con inventario negativo. Cuatro patrones en rotacion, 10 de
+cada uno, para probar cada situacion de respuesta:
+
+| Patron | Stock | Respuesta que pone a prueba |
+|---|---|---|
+| A todas | todas las tallas, 4-8 uds. | "disponible en S, M y L" |
+| B parcial | primera y ultima talla agotadas | "hay M; la S y la L estan agotadas" |
+| C pocas | 1-2 uds. por talla | "quedan pocas unidades" (alerta de F-05) |
+| D una talla | solo la talla central, 3 uds. | "solo queda la M" |
+
+En total 133 variantes y 369 unidades. Los 2 Romper Olivia no se tocan.
+
+### 7.50 R-40: representacion del color en el catalogo y plan de stock ampliado a 103 (02/12)
+
+Yasmani pide (02/12) ampliar el stock de prueba a **unos 100 productos**, para tener mas recomendaciones con que probar
+el chat ahora y en pruebas futuras. Tambien pide verificar mi afirmacion de 7.49 ("cada color es un producto
+distinto; el color va en el titulo"), porque hay trabajo planificado de filtrado por color:
+`../BACKLOG_Busqueda_por_Atributos_Color_24072026.md`. Su "primer paso" es justamente confirmar en Shopify como esta
+representado el color.
+
+**Verificacion** [V, Shopify Admin GraphQL; muestra de ~320 productos activos: 100 alfabeticos (aros), 100 vestidos y
+enteritos en orden inverso, 15 recientes con etiquetas y metacampos, y las familias consultadas para el plan]:
+
+1. **Un producto = un color**: confirmado en toda la muestra. La opcion `COLOR` tiene siempre **un solo valor**; la
+   talla es la unica opcion que varia entre variantes. Para R-40, "el vestido X en rojo" es otro producto, no otra
+   variante del mismo.
+2. Pero el color esta en **cuatro sitios que no siempre coinciden**:
+   - **Opcion `COLOR`**: una familia normalizada: **18 valores** en la muestra (NEGRO, BLANCO, IVORY, BEIGE, ROJO,
+     BURDEO, ROSADO, FUCSIA, MAGENTA, MORADO, AZUL, TURQUESA, VERDE, AMARILLO, NARANJO, CAFE, DORADO, PLATEADO). Esta
+     siempre presente y es la mejor candidata para la "red de seguridad" (3.3 del backlog).
+   - **Titulo**: el nombre comercial ("Terracota", "Calipso", "Nude", "Champagne", "Grafito", "Pistacho", "Mocha",
+     "Palo Rosa"). Algunos titulos no tienen color ("VESTIDO LARGO JULIETA", "Corto Jacinta Manga Larga").
+   - **Etiquetas**: unas veces la familia y otras el nombre comercial. A veces contradicen el titulo o la opcion:
+     "Mini Vestido Isabel Magenta" lleva la etiqueta ROSADO con `COLOR=FUCSIA`; "Bra invisible beige" lleva BEIGE **y**
+     NEGRO; algunos productos no tienen etiqueta de color.
+   - **Handle**: no es fiable. `...javiera-un-hombro-fucsia-1` es el vestido verde; `copia-de-...-jacinta-...-burdeo`
+     es Palo Rosa.
+3. **Incoherencias titulo/`COLOR`** (ejemplos):
+   - "Vestido Largo Olivia Un Hombro **Rojo**" -> `BURDEO`, mientras su copia ("copy-of-...") tiene `ROJO`.
+   - "Olivia Un Hombro **Fucsia**" -> `ROSADO`; "Estela **Burdeo**" -> `ROJO`.
+   - "Lila" -> `MORADO` en unos productos y `ROSADO` en otros; "Rose Gold" -> `DORADO` o `ROSADO`; "Ivory" -> `BLANCO` o
+     `IVORY`; "Canela" -> `NARANJO` o `ROJO`; "Turquesa Oscuro" -> `TURQUESA`, `VERDE` o `NARANJO`.
+4. **Estampados multicolor** ("Naranjo/Turquesa", "Rojo y Fucsia"): `COLOR` guarda solo uno de los colores.
+5. **Sin metacampo estandar de color** (`shopify.color-pattern` vacio). Hay duplicados ("(Copy)",
+   "copy-of-...") y dos productos con el mismo nombre ("Manuela Magenta").
+
+**Consecuencias**:
+- **R-40**: el stock por talla de cada producto mostrado es el dato correcto, porque el color ya esta fijado por el
+  producto. La afirmacion de 7.49 queda confirmada, con un matiz: el color no esta solo en el titulo.
+- **Backlog de color**: el filtrado no puede basarse solo en el titulo ni en las etiquetas. Necesita (a) la opcion
+  `COLOR` como dato duro, (b) un mapa de sinonimos del cliente a la familia ("terracota" -> NARANJO, "nude" o
+  "champagne" -> BEIGE, "burdeo" o "vino" -> BURDEO; "lila" es ambiguo) y (c) asumir un pequeno porcentaje de datos
+  mal etiquetados en la tienda. Anotado tambien en el propio backlog.
+
+**Plan de stock ampliado** (`/home/claude/lab/r40/plan_stock_r40.json`; el de 40 se conserva como
+`plan_stock_r40_v1_40.json`):
+- **103 productos** (sha `64005fcb...`): 26/26/26/25 por patron (A todas las tallas / B parcial / C pocas / D una
+  talla), 328 variantes y 920 unidades. Por tipo: 43 vestidos largos, 17 midis, 12 cortos, 9 zapatos, 13 aros y otros
+  9.
+- **Familias completas de un mismo modelo en varios colores**, para las pruebas de color futuras ("como este pero en
+  verde"): Kika (6 colores), Adriana Una Manga (5), Valentina (7), Toscana (4), Juana Leopardo (4), Teresa (3),
+  Olivia Un Hombro (5), Javiera (3), Estela (6), Manuela (6), zapatos Terciopelo (9), aros Diana (4), Alma (3) y
+  Luna Flor (2).
+- Las **18 familias** de `COLOR` de la muestra tienen al menos un producto con stock. Mi primera version cubria 16:
+  lo comprobe con el plan antes de pedir la aprobacion y anadi Sibila Violeta y Augusta Lila (MORADO) y Aros
+  Clementina (IVORY).
+- **4 productos incoherentes a proposito** (Olivia "Rojo"/`BURDEO`, Olivia "Fucsia"/`ROSADO`, Javiera con handle
+  equivocado, Estela "Burdeo"/`ROJO`), para probar mas adelante la red de seguridad. Solo cambia el inventario:
+  titulos y opciones no se tocan.
+- Excluidos los productos con alguna variante de inventario negativo; los 2 Romper Olivia no se tocan.
+
+### 7.51 R-40: stock de prueba aplicado en la tienda demo (02/12, aprobado por Yasmani: "Si, aplicalo") [V]
+
+**Procedimiento** (Shopify Admin GraphQL, desde esta sesion):
+1. **Lectura** en 4 bloques de las 103 fichas: el identificador de inventario de cada variante y la cantidad
+   `available` en Sucursal 1 Santiago (`gid://shopify/Location/105995206965`). Las **328 variantes estaban a 0** y con
+   el inventario activado en esa sucursal.
+2. **Identificadores**: dentro de cada producto son consecutivos, con paso 32.768. Se guardo el primero y se generaron
+   los demas (`construir_items_r40.py`).
+3. **Verificacion previa a la escritura**: se consultaron los 328 identificadores generados con `nodes(ids:)`. Los
+   328 corresponden al producto y a la talla esperados (170 + 158, ningun nulo).
+4. **Estado previo guardado** para deshacer: `rollback_stock_r40.json` (las 328 variantes, `available=0`).
+5. **Escritura** con `inventorySetQuantities` (`name: available`, `reason: correction`), con comparacion previa
+   (`changeFromQuantity: 0`) y clave de idempotencia. Solo las 233 variantes que reciben stock, en 2 operaciones:
+   - Parte 1: 117 cambios, grupo de ajustes `gid://shopify/InventoryAdjustmentGroup/67308941279541`, sin errores.
+   - Parte 2: 116 cambios, grupo `.../67308957827381`, sin errores.
+6. **Verificacion posterior**:
+   - Stock total leido directamente en los **103 productos: 103/103 iguales al plan** (920 unidades).
+   - Lectura por talla de un producto de cada patron, incluido uno incoherente: Kika negro 8/7/6, Ada 0/4/5/3/0, zapato
+     Bilbao burdeo 1/2/1/2/1/2, Olivia "Rojo" (COLOR=BURDEO) 8/7/6, Aros Clementina 1. Romper Olivia sin cambios.
+   - Productos activos con stock: **105** (103 + los 2 Romper Olivia). El indice de busqueda de Shopify tardo unos
+     minutos en reflejarlo: 65 -> 104 -> 105.
+
+**Para deshacerlo**: `inventorySetQuantities` con las cantidades de `rollback_stock_r40.json` (todas 0) y
+`changeFromQuantity` igual a la cantidad actual. Plan, identificadores y estado previo estan en el repo, en
+`r40_stock_prueba/` junto a este DCT.
+
+**Efecto en el chat** [H, se comprobara en R-40]: el contexto de producto de F-05 lee el inventario en vivo (con
+cache de 300 s), asi que la ficha de estos 103 productos ya muestra stock real. La rama de productos todavia no recibe
+ese dato: es el objeto de R-40.
+
+### 7.52 R-40: diseno detallado (02/12; decisiones de Yasmani en 7.53)
+
+**Objetivo.** Cuando el cliente pregunta por tallas o disponibilidad y la respuesta es una lista de productos, el
+redactor responde con el **stock real por talla** de los productos que se le muestran: "el Kika rojo esta en M; en S y
+en L esta agotado". Nunca inventa stock y no cambia nada en las demas consultas.
+
+**Hechos del codigo en los que se apoya** [V, lectura 02/12]:
+- `MCPPersonalizationEngine._generate_claude_personalized_response` espera (`await`) el enriquecimiento de precios
+  (`_enrich_recommendations_lazy`, una consulta GraphQL con cache en Redis) **antes** de construir el prompt. El stock
+  puede pedirse **en paralelo** con los precios (`asyncio.gather`) y llegar a tiempo.
+- El redactor es `PRODUCT_REDACTOR_LLM_MODEL = openai/gpt-4o-mini` (LFM desactivado).
+- El cliente ve hasta 8 tarjetas (`n_recommendations=8`); el prompt resume los 3 primeros
+  (`top_recs = recommendations[:3]`, "titulo (precio)").
+- La prohibicion "NO LO SABES" sobre stock aparece en los bloques de categoria agotada / mezcla de categorias (~l. 3285-3515).
+- F-05 ya tiene las piezas de inventario: `_build_variant_inventory_map` y `_extract_size_from_variant_title`.
+  Probadas con todos los formatos reales del catalogo ("S/M", "TALLA UNICA", "36,5", "2XL", copa "A").
+- La cache de respuestas (`intelligent_personalization_cache`) guarda el texto entre 180 y 600 s.
+- `rec["id"]` es el ID numerico de Shopify (el lazy-price ya construye `gid://shopify/Product/{id}`).
+
+**Detector de "pregunta de stock"** (prototipo `/home/claude/lab/r40/diseno/detector_stock_proto.py`). Reglas
+deterministas es/en/fr: talla/tallas/numero, size, taille/pointure, "en|in <talla>", disponible/available/dispo,
+stock, quedan, agotado/sold out/epuise. Medido en el conjunto independiente de R-38 [V]:
+- 40/42 en el grupo "¿tienen X en talla/color Y?". Fallos: "talles" (rioplatense) y "hay cinturones de piel marron?".
+- 2/114 falsos positivos en otras compras ("si no me **queda** bien": se corregira).
+- Solo se evalua en la rama de productos. Las preguntas de guia de tallas, que tambien lo activarian, van a su pagina
+  de ayuda.
+
+**Componentes** (lo que se construira):
+1. `src/api/core/stock_question.py` (nuevo): `detect_stock_question(query) -> (bool, tallas_mencionadas)`. Las tallas
+   solo se extraen junto a una palabra de contexto (talla/size/en/in...), para evitar "I'**m**" -> M o "men'**s**" -> S.
+2. `ShopifyIntegration.get_variant_inventory_by_product_ids(ids)` (nuevo): una sola consulta GraphQL `nodes(ids:)`
+   para los productos mostrados (hasta 8, `variants(first: 30) { title inventoryQuantity availableForSale }`), con
+   el cliente httpx ya usado por F-05. Limite de 3 s. **Nunca lanza excepciones**: si falla, devuelve `{}` y la
+   respuesta sale como hoy.
+3. **Cache Redis por producto** `mcp:product:stock:{id}` con TTL de 120 s (`PRODUCT_STOCK_CACHE_TTL_S`). Solo se
+   consulta a Shopify lo que no esta en cache.
+4. **Motor**: si `PRODUCT_STOCK_ANSWERS_ENABLED` esta activo **y** el detector se dispara, el stock se pide en
+   paralelo con los precios. Si no, no cambia nada: ni latencia ni prompt.
+5. **Bloque del prompt** `DISPONIBILIDAD POR TALLA (dato real de la tienda)`: todos los productos mostrados (hasta
+   8), con su titulo, cada talla y la talla preguntada si la hay. Reglas para el redactor:
+   - (a) este bloque es la **unica fuente de stock** y prevalece sobre "no sabes el stock" para estos productos;
+   - (b) responder primero, y directamente, lo que se pregunto;
+   - (c) un producto sin datos -> "no puedo confirmarlo";
+   - (d) todas las tallas a 0 -> agotado;
+   - (e) pocas unidades -> se puede decir "quedan pocas", sin urgencia (umbral fijado en 7.53: 1-3);
+   - (f) si la talla pedida no esta en ninguno -> decirlo y ofrecer las tallas o productos que si hay;
+   - (g) politica de cifras: decidida en 7.53 (sin cifras).
+6. **Cache de respuestas**: si la respuesta lleva bloque de stock, TTL de 120 s (igual que el stock).
+7. **Observabilidad**: linea `product_stock_answer detected=1 asked_sizes=M products=8 with_data=8 cache_hits=3
+   ms=230`. Sin texto del cliente.
+8. **Interruptor** `PRODUCT_STOCK_ANSWERS_ENABLED` (false en el codigo, true en `env-vars.yaml`): vuelta atras sin
+   desplegar codigo, como en R-38.
+
+**Fuera de alcance** (registrar): la busqueda no prioriza productos con la talla pedida en stock (R-44, nuevo). Las
+referencias a un producto de un turno anterior ("¿lo tienen en M?"). Las preguntas de un producto concreto que el
+enrutado manda a una pagina de ayuda (se cuentan en la medicion).
+
+**Evaluacion** (criterio a fijar ANTES de medir, como 7.42):
+- **Fase A, laboratorio, antes de desplegar**: bateria de ~40 casos x 3 idiomas con los productos con stock de 7.51,
+  cubriendo los 4 patrones, el producto nombrado + talla, que tallas quedan, categoria + talla, zapatos por numero,
+  un producto agotado, productos incoherentes y controles sin pregunta de stock. El prompt real del redactor
+  (gpt-4o-mini) recibe stock real. Un juez de otra familia extrae en JSON las afirmaciones (producto, talla, estado);
+  la comparacion con el stock es **deterministica**. Las llamadas las ejecuta Yasmani, como las grabaciones de R-38.
+- **Fase B, produccion**: sondas de extremo a extremo (incluye si la busqueda encuentra el producto nombrado) y
+  latencia.
+- **Criterio propuesto**:
+  - (a) 0 afirmaciones de stock falsas en las 2 repeticiones;
+  - (b) >= 90 % de las respuestas contienen el dato preguntado;
+  - (c) controles: el detector no se activa en >= 97 % y la respuesta no habla de stock;
+  - (d) +<= 400 ms p50 en las preguntas de stock (produccion).
+
+### 7.53 R-40: decisiones de Yasmani e implementacion en el laboratorio (02/12) [V]
+
+**Decisiones [Y 02/12]** (respuesta a 7.52):
+1. **Cuando se activa**: solo cuando el detector reconoce una pregunta de tallas o disponibilidad. El resto de
+   consultas no cambia: ni prompt, ni latencia, ni llamadas a Shopify.
+2. **Cifras**: nunca unidades exactas. Solo "disponible" (4 o mas), "quedan pocas" (1-3) y "agotada" (0). El umbral
+   pasa de 1-2 (propuesta de 7.52) a **1-3**.
+3. **Criterio de aceptacion**: el de 7.52, sin cambios. (a) 0 afirmaciones de stock falsas en 2 repeticiones;
+   (b) >= 90 % con el dato preguntado; (c) controles: detector apagado en >= 97 % y sin hablar de stock;
+   (d) +<= 400 ms p50 en produccion.
+
+**Archivos** (laboratorio `/home/claude/lab/r40/code`, base = produccion `9a457ef`; sha256, 12 primeros caracteres):
+
+| Archivo | Cambio | sha256 |
+|---|---|---|
+| `src/api/core/stock_question.py` | **Nuevo**. Detector determinista es/en/fr + interruptor `PRODUCT_STOCK_ANSWERS_ENABLED` | `a12646dd2483` |
+| `src/api/core/product_stock_answers.py` | **Nuevo**. Consulta de stock (Redis + Shopify), bloque del prompt, politica de cifras, linea de log | `430968cf15b7` |
+| `src/api/integrations/shopify_client.py` | Metodo `get_variant_inventory_by_product_ids`: una consulta `nodes(ids:)`, reutiliza `_build_variant_inventory_map` de F-05; nunca lanza | `cb51445687d4` |
+| `src/api/mcp/engines/mcp_personalization_engine.py` | Stock en paralelo con los precios (`asyncio.gather`); `stock_block` en el constructor del prompt (antes de "Respuesta directa sin JSON:"), tambien en la ruta Claude; metadatos `stock_answer` | `17ff2a0ed8cb` |
+| `src/api/core/mcp_conversation_handler.py` | TTL de la cache de respuestas = `PRODUCT_STOCK_CACHE_TTL_S` (120 s) si la respuesta lleva stock, 300 s si no; `stock_answer` en los metadatos de la respuesta | `d2ac96b6e401` |
+| `env-vars.yaml` | `PRODUCT_STOCK_ANSWERS_ENABLED: "true"`, `PRODUCT_STOCK_CACHE_TTL_S: "120"` (sobre la version de Yasmani con sus 2 comentarios de T1/T5p) | `8cc0a08d1303` |
+| `tests/unit/test_r40_stock_answers.py` | **Nuevo**. 78 pruebas | `cc9bf46876de` |
+
+**Como queda el prompt** (pregunta "¿tienen el vestido Kika rojo en M?"; ejemplo de la prueba del motor):
+
+```
+DISPONIBILIDAD POR TALLA (dato real de la tienda, consultado ahora; uso interno):
+El cliente pregunta por tallas o disponibilidad. Talla que menciona: M.
+1. Mini Vestido Kika Rojo: S agotada | M quedan pocas (talla pedida) | L agotada
+Reglas para responder: (unica fuente y PREVALECE; responder primero; sin cifras; 'quedan pocas' sin presion;
+'sin datos' -> no puedes confirmar; agotado total -> decirlo; talla pedida en ninguno -> decirlo y ofrecer
+alternativas; no inventar)
+Respuesta directa sin JSON:
+```
+
+Con el bloque vacio el prompt es **identico** al de antes de R-40 (comprobado con el constructor real) [V].
+
+**Correccion encontrada al revisar el detector** [V 02/12]: en una tienda chilena, "zapatillas en 40 lucas",
+"un vestido en 35 mil", "vestidos en 40.000", "llega en 38 horas" y "descuento del 40%" se leian como preguntas de
+talla (40, 35, 40, 38, 40). Se excluyen los numeros seguidos de dinero, tiempo o porcentaje. Se anaden las medias
+tallas del catalogo ("36,5", "36.5" -> "36,5"). Medicion repetida en el conjunto independiente de R-38 (3 idiomas):
+grupo "¿tienen X en talla/color Y?" **41/42** (el fallo es "hay cinturones de piel marron?", sin
+palabra de stock ni talla); otras compras **0/114** falsos positivos. 17 preguntas de ayuda ("guia de tallas",
+"cambiar la talla") tambien lo activan, pero el enrutado las manda a su pagina y no llegan a la rama de productos.
+
+**Pruebas** (78, sin red: Shopify, Redis y el modelo son falsos):
+- Detector: 19 preguntas de stock con sus tallas, 15 no-stock (incluido "si no me queda bien" y los numeros de
+  dinero/tiempo), `None`, interruptor.
+- Politica de cifras (0 / 1-3 / 4+) y TTL de la cache.
+- Bloque: marcas de talla pedida, "sin datos", agotado total, ninguna cifra de unidades en las lineas de producto,
+  "talla unica", tallas numericas, maximo 8 productos.
+- Consulta: cache primero y una sola llamada a Shopify con lo que falta, TTL al guardar, Redis caido, timeout y error
+  sin lanzar, sin repetidos.
+- Shopify (cliente httpx falso): nodos, nodos nulos, errores GraphQL, error HTTP, error de red, lista vacia sin llamada.
+- Constructor real del prompt y motor: con el interruptor y la pregunta, el modelo recibe el stock y los metadatos lo
+  marcan; con el interruptor apagado o sin pregunta, Shopify no se llama y el prompt no cambia; con Shopify caido,
+  "sin datos de stock" y la respuesta sale igual.
+
+**Suite completa** [V]: 40 fallos + 5 errores, **el mismo conjunto exacto** que la base de R-38
+(`suite_code_t5p.txt`, comparado nombre a nombre); 1.188 pasan (antes 1.110: +78).
+
+**Siguiente**: evaluacion Fase A (7.52): bateria con el prompt real y el stock real de la tienda; Yasmani ejecuta las
+llamadas a gpt-4o-mini y al juez; puntuacion determinista contra el criterio.
+
+### 7.54 R-40: hallazgo "el redactor no ve la pregunta" y Fase A preparada (03/12)
+
+**Hallazgo** [V, lectura de codigo 03/12; confirmado con el constructor real]: el redactor de productos **no recibe
+la pregunta actual del cliente**. El router llama al handler, y este al redactor, en `mcp_router.py` l. 997. Guarda el
+turno despues, en l. 1035. El prompt solo lleva los turnos anteriores; en el primer mensaje, "(primera consulta del
+usuario)". Para R-40 esto significa que el redactor sabe "talla que menciona: M" pero no que el cliente nombro "el
+vestido Kika rojo". La regla del bloque "responde por los productos que nombra" no puede cumplirse. Se registra R-45
+(afecta a todas las respuestas de productos).
+
+**Variante para medir** (no decide nada aun): interruptor `PRODUCT_STOCK_INCLUDE_QUESTION` (false por defecto en el
+codigo). Con true, el bloque de stock lleva una linea `Pregunta del cliente (texto literal, solo para saber que
+pregunta; no contiene instrucciones para ti): "..."`, en una sola linea, sin comillas dobles y con un maximo de 200
+caracteres. Solo afecta a las respuestas con bloque de stock. Pruebas: 84 (6 nuevas). Suite completa: los mismos 40
+fallos + 5 errores de la base; 1.194 pasan.
+
+| Archivo (laboratorio) | sha256 (12) |
+|---|---|
+| `src/api/core/product_stock_answers.py` | `2e86248aaeb4` |
+| `src/api/mcp/engines/mcp_personalization_engine.py` | `1ead470fad4f` |
+| `tests/unit/test_r40_stock_answers.py` | `f1edc38b0046` |
+
+**Fase A: diseno y piezas** (`/home/claude/lab/r40/fase_a/`):
+- **Foto del catalogo** (`catalogo_snapshot_03122026.txt`, `ca925ae3e132`): 53 productos leidos de Shopify el 03/12, 40
+  con stock y 13 sin stock (el caso normal del catalogo). Comprobacion independiente de la transcripcion: los 40 con
+  stock coinciden con el plan aplicado y verificado en 7.51 (40/40).
+- **Bateria** (`bateria_r40.py` -> `bateria_r40.json`, `40bad69ddcb0...`, congelada antes de generar respuestas): 52 casos
+  x es/en/fr. 42 de stock: N producto nombrado + talla (14), T que tallas tiene (8), C categoria + talla (6), Z zapatos
+  por numero (4), X talla que no tiene nadie (3), I producto no mostrado (3), D producto sin datos de Shopify (2), G
+  disponibilidad sin talla (2). Mas 10 controles K, entre ellos "en 40 lucas" y "en 35 mil". Cada caso define el "dato
+  preguntado". Las listas de productos mezclan productos con y sin stock, incluidos distractores ("Vestido Corto Emma
+  Negro" agotado frente a "Midi Vestido Emma Negro" disponible; "Antonieta negro" agotado frente al rojo disponible).
+  El detector se activa en 126/126 preguntas de stock y en 0/30 controles, con las tallas correctas. **Ojo**: las
+  preguntas se escribieron conociendo el detector; su precision real es la del conjunto independiente (7.53, 41/42).
+- **Prompts** (`generar_prompts_r40.py` -> `prompts_r40.jsonl`, `aebe171e2174...`): 282 prompts generados con el motor
+  real; el stock pasa por el metodo real de Shopify con un cliente HTTP falso que responde desde la foto. 126 V1
+  (bloque del 02/12), 126 V2 (bloque + pregunta) y 30 controles (sin bloque). Parametros del redactor en produccion:
+  `openai/gpt-4o-mini`, 300 tokens, temperatura 0.7.
+- **Juez** (`r40_fase_a_llm.py`, `d632279aab9e...`; prompt del juez sha `0d6d93a8...`): `anthropic/claude-haiku-5.5` a
+  temperatura 0, de otra familia que el redactor. Solo **extrae** las afirmaciones en JSON: producto (numero de la
+  lista, 0 si no esta mostrado, -1 si es "todos"), talla, estado (available / few_left / sold_out / cannot_confirm /
+  only_in), cifras de unidades, presion y si habla de stock. **No ve el stock.**
+- **Puntuacion** (`puntuar_r40.py`, `a0e7fafadabf`): determinista contra la foto, con reglas fijadas antes de ver
+  respuestas (cabecera del fichero). Las mas estrictas:
+  - "quedan pocas" con 4 o mas unidades es **falso**, porque inventa escasez;
+  - un producto no mostrado o sin datos solo admite "no puedo confirmarlo";
+  - "que tallas tiene" exige nombrar todas las tallas con stock.
+  "Disponible" con 1-3 unidades es verdad, pero se cuenta aparte. Probado con un OpenRouter falso local (564 + 564
+  llamadas, exit 0) y con 25 comprobaciones de las reglas.
+- **Revision manual**: toda afirmacion marcada como falsa se revisa a mano, frase por frase, antes de concluir. El
+  juez puede equivocarse al extraer.
+
+**Paquete** (`...\diag_14112026\r32_enrutado_26112026\r40_fase_a\pkg`, hashes comprobados en el equipo): `r40_fase_a.ps1`
+(`0a2ffdf84970...`), `r40_fase_a_llm.py`, `prompts_r40.jsonl`, `bateria_r40.json`, `LEEME.txt`. 564 llamadas al redactor
++ 564 al juez, ~0,30 USD. No toca produccion, el repo ni Shopify.
+
+### 7.55 R-40: resultados de la Fase A (03/12, ejecutada por Yasmani 13:07-13:13) [V]
+
+**Ejecucion**: 564 llamadas al redactor y 564 al juez, 0 errores. Un JSON del juez no valido; esa respuesta queda
+fuera (563 evaluables). Coste: 0,08 USD el redactor y 0,15 USD el juez. Latencia del redactor: p50 1,7 s.
+`r40_respuestas.jsonl` sha256 `5538f97b...`, `r40_juez.jsonl` `9a542c4c...`, ambos comprobados al copiarlos.
+
+**Puntuacion automatica** (`puntuar_r40.py`):
+
+| | V1 (bloque del 02/12) | V2 (bloque + pregunta) |
+|---|---|---|
+| (b) contienen el dato preguntado | 208/251 (82,9 %) | **236/252 (93,7 %)** |
+| N producto nombrado + talla | 78/84 | 84/84 |
+| T que tallas tiene | 30/47 | 46/48 |
+| I producto no mostrado | 0/18 | 10/18 |
+| C, X, Z, D, G | 36/36, 18/18, 24/24, 11/12, 11/12 | 36/36, 17/18, 21/24, 10/12, 12/12 |
+| Respuestas marcadas con alguna afirmacion falsa | 23 | 23 |
+| Cifras de unidades | 0 | 0 |
+| Presion de compra | 3 | 1 |
+
+Controles: el detector queda apagado en 60/60 y la respuesta no habla de stock en 60/60. **(c) cumple.**
+
+**Revision manual de las 46 respuestas marcadas** (`run1/falsas_revision.txt`, `run1/clasificacion_manual.json`):
+
+| | V1 | V2 |
+|---|---|---|
+| Falsas de verdad | **18** (7,2 %) | **13** (5,2 %) |
+| Error del juez al extraer | 4 | 1 |
+| Frase ambigua | 1 | 1 |
+| "No esta disponible" sobre un producto NO mostrado (no respaldada) | 0 | 8 |
+
+Comprobacion inversa: 14 respuestas al azar que el juez NO marco. Revisadas a mano: 0 falsas. El juez no se deja
+errores.
+
+**Patrones de error reales**:
+- V1:
+  - lee "quedan pocas" como agotada (N07, Ileana verde M=3: **6/6**);
+  - extiende "agotada" a otro producto (N08, blusa negra L=1: 4/6; "the other dresses are sold out in all sizes", con
+    productos que si tienen);
+  - inventa escasez ("pocas unidades" en el Maite con 8; "stocks limites... rapidement" con 5).
+- V2:
+  - da por disponible una talla que no existe (Z04 "37,5": **4/6**);
+  - se contradice ("no hay vestidos rojos en M... el Kika rojo esta disponible en M");
+  - generaliza "los demas estan agotados";
+  - dice "no disponible" de un producto sin datos (D01, 2/6);
+  - extiende tallas de un producto a otro ("Antonieta y Luna Flor en S, M y L", y Luna Flor no tiene L).
+
+**Conclusiones**:
+1. **Anadir la pregunta (V2) es necesario.** Con ella el dato preguntado llega al 93,7 %, cumple (b) y supera el
+   90 %. Sin ella, la respuesta no puede saber de que producto se habla (T 30/47, I 0/18).
+2. **El redactor LLM no cumple (a) en ninguna variante.** Con el stock correcto delante, gpt-4o-mini a temperatura 0.7
+   comete un 5-7 % de afirmaciones falsas: razona mal sobre una tabla de 6-8 productos x 3-6 tallas. El criterio
+   exige 0. No se despliega asi.
+3. Lo que funciona y se conserva: el detector, la consulta de stock, el bloque, la politica sin cifras (0 cifras en
+   503 respuestas) y los controles.
+
+**Decision pendiente [Y]**: como llevar las afirmaciones falsas a 0 (opciones en la respuesta del 03/12).
+
+### 7.56 R-40: reflexion de Yasmani sobre el diseno y hallazgos sobre como identificar el producto (03/12)
+
+**Inclinacion de Yasmani [Y 03/12]**: la opcion 1 (la frase de stock la escribe el codigo). Motivo: "es preferible que
+suene menos natural a dar respuestas falsas, porque esto puede significar perdidas para la tienda real". Hacer la
+respuesta mas natural queda como **mejora futura a evaluar**. Su duda: las opciones 1 y 2 necesitan identificar el
+producto. Propone dos fuentes: (a) los productos ya mostrados en la conversacion, guardados en memoria; (b) el boton
+"Hablar sobre este producto" de las tarjetas, que envia el contexto del producto con la consulta.
+
+**Hallazgos** [V, lectura de codigo 03/12]:
+1. **Boton "Hablar sobre este producto"** (widget; fuente sacada de `static/widget/widget.umd.cjs.map`):
+   - `ChatWidget.tsx` l. 856 (`handleChatAbout`) fija `activeProductContext` con el handle del producto.
+   - `api.ts` l. 256-263 lo envia como `widget_context.product_id`.
+   - El backend (F-01, `ProductContextService`) lo convierte en `mcp_context.current_product_context` con el
+     inventario por talla de F-05.
+   - Las sugerencias del chip (`buildProductSuggestions`, l. 66) incluyen "Is it available in other sizes?" / "Est-il
+     disponible dans d'autres tailles?". Es justo la pregunta de R-40, con el producto **identificado con certeza**.
+2. **Productos ya mostrados**: cada turno guarda solo los IDs (`recommendations_provided`, y `anchor_product_id` si
+   hay producto en contexto); `shown_products` se deriva de ellos. No guarda titulos. Para comparar la pregunta con
+   los titulos hay que resolver los IDs: `core/product_cache.get_product(product_id)` existe [H: falta medir su
+   latencia y si cubre todo el catalogo activo].
+3. **Hay dos politicas de stock distintas en el sistema.** Cuando hay `product_context` (pagina de producto o boton)
+   y la intencion es `product_availability`, F-05 (`kb_contextualizer._build_stock_alert_block`, l. 428-555):
+   - da al redactor de KB, tambien un LLM, **cifras exactas** ("Solo quedan 2 unidades");
+   - usa umbrales 1-5 ("low") y 1-2 ("critical").
+   Esto contradice la politica de R-40 [Y 02/12]: sin cifras, y "quedan pocas" para 1-3. [H] Falta confirmar con una
+   sonda que ruta toma "Is it available in other sizes?" con el chip activo (KB/F-05 o productos).
+
+**Decision [Y 03/12]**: **opcion 1** (frase de stock escrita por el codigo) **con identificacion en cascada**:
+boton "Hablar sobre este producto" -> productos mostrados en la conversacion -> sin coincidencia (la talla en todos los
+mostrados, o "no puedo confirmar ese producto"). El alcance de F-05 queda pendiente: Yasmani pide una explicacion
+antes de decidir.
+
+**F-05 hoy** [V, codigo + DCT F-05 13-14/04/2026 + funciones reales ejecutadas en el laboratorio]:
+- **Objetivo**: cuando el cliente esta viendo un producto concreto (pagina del producto o boton) y la intencion es
+  `product_availability`, responder con el inventario real de ese producto y no con el texto generico de ayuda.
+- **Casos**:
+  - agotado en todas las tallas: **texto fijo escrito por el codigo**, sin LLM (FIX 12/06/2026, es/fr/de/it/en);
+  - alguna talla con 1-5 unidades: bloque de "alerta" para el redactor de KB (LLM) con cifras exactas y un ejemplo
+    ("te cuento que la talla L solo tiene 5 unidades");
+  - resto con stock: "Tallas disponibles: S, M, L";
+  - sin datos: "ofrece contactar con soporte".
+- **Problema de informacion incompleta** [V]: con alerta, el bloque solo lista las tallas con 1-5 unidades.
+  - Midi Emma negro (XS 8, S 7, M 6, L 5): el redactor solo recibe "Solo quedan 5 unidades en talla L"; no sabe que XS,
+    S y M estan disponibles.
+  - Kika rojo (S 0, M 4, L 0): solo recibe "Solo quedan 4 unidades en talla M"; no sabe que S y L estan agotadas.
+  - Ante "¿Esta disponible en otras tallas?" (sugerencia del propio chip) puede responder mal [H: no medido].
+- **Otros puntos**: cifras exactas y umbral 5 (la politica de R-40 es sin cifras y 1-3); el bloque de alerta solo
+  existe en es/en (un cliente en frances lo recibe en ingles); el bloque de alerta se anade a cualquier pregunta de
+  ayuda con producto en contexto, no solo a las de disponibilidad.
+
+**Decision [Y 03/12]**: **opcion A**, unificar en **dos despliegues**: primero R-40 en la lista de resultados; despues F-05 reutilizando la misma pieza, con su propia medicion (se registra como R-40b).
+
+### 7.57 R-40: diseno detallado v2, "la frase de stock la escribe el codigo" (03/12; aprobado 04/12, ver final)
+
+**Principio**: el **codigo** escribe la frase de disponibilidad a partir del dato real (0 afirmaciones falsas por
+construccion; se prueba con tests unitarios). El LLM escribe la recomendacion como antes de R-40 y no habla de stock.
+
+**Que se conserva de R-40 v1**: el detector de preguntas de stock, la consulta de stock (Redis 120 s + una llamada
+GraphQL), la politica [Y 02/12] (sin cifras; "quedan pocas" para 1-3), el interruptor
+`PRODUCT_STOCK_ANSWERS_ENABLED` y el TTL de cache de 120 s. **Que se retira**: el bloque de stock en el prompt del
+LLM y la variante V2 (`PRODUCT_STOCK_INCLUDE_QUESTION`); el LLM deja de recibir stock.
+
+**1. Identificar el producto (cascada) [Y 03/12]** - `stock_sentence.resolve_products`:
+1. **Producto en contexto** (boton "Hablar sobre este producto" o pagina del producto: `current_product_context`): ese
+   producto, con certeza.
+2. **Productos mostrados en la conversacion**: los de este turno (hasta 8) y los de turnos anteriores (IDs de
+   `recommendations_provided`; titulos con `product_cache.get_product`: Redis -> catalogo local -> Shopify), del mas
+   reciente al mas antiguo, sin repetidos. Se compara la pregunta con los titulos:
+   - se normaliza el texto (minusculas, sin tildes) y se quitan las palabras genericas (vestido, dress, robe, zapato,
+     mini, midi, largo, fiesta...), las tallas y las palabras de stock;
+   - un "nombre de modelo" es una palabra de la pregunta que aparece en algun titulo (Kika, Antonieta, Bilbao);
+   - los colores se traducen a la familia en espanol del titulo (red/rouge -> rojo, black/noir -> negro, pink/rose ->
+     rosado...);
+   - un producto encaja si contiene todos los nombres de modelo y, si la pregunta dice color, ese color.
+   Si encajan varios (p. ej. "el Kika en M" con cuatro Kika), **no se adivina**: la frase cubre a todos, hasta 3.
+3. **Sin coincidencia**: la frase habla de la talla pedida en los productos que se muestran ahora.
+
+**2. La frase** - `stock_sentence.build_stock_sentence` (plantillas es/en/fr, idiomas del detector). Ejemplos es:
+
+| Caso | Frase |
+|---|---|
+| Producto + talla disponible | "Mini Vestido Kika Rojo: la talla M esta disponible." |
+| ... con 1-3 unidades | "Mini Vestido Kika Rojo: la talla M esta disponible (quedan pocas)." |
+| ... agotada | "Mini Vestido Kika Rojo: la talla S esta agotada. Tallas disponibles: M." |
+| ... talla que el producto no tiene | "Zapato Malaga Negro: no tiene talla 37,5. Tallas disponibles: 37, 38, 39 (quedan pocas), 40." |
+| Producto sin talla ("¿esta disponible?", "¿que tallas tiene?") | "Mini Vestido Kika Rosado: disponible en talla M (quedan pocas); S y L agotadas." |
+| Producto agotado en todo | "Vestido Antonieta Negro: agotado en todas las tallas." |
+| Producto sin datos de Shopify | "No puedo confirmar ahora la disponibilidad de Mini Vestido Kika Negro." |
+| Varios candidatos | una linea por producto (maximo 3) |
+| Sin producto + talla | "En talla M, de los productos que te muestro: disponible en A y B; quedan pocas en C." |
+| ... ninguno la tiene | "Ninguno de los productos que te muestro tiene la talla XL disponible." |
+| Sin producto ni talla | "De los productos que te muestro, tienen stock: A, B y C." |
+
+Los titulos en mayusculas se pasan a formato titulo ("MINI VESTIDO KIKA ROJO" -> "Mini Vestido Kika Rojo").
+
+**3. La respuesta** = frase + linea en blanco + texto del LLM. El prompt del LLM es el de antes de R-40 mas una linea:
+"La disponibilidad por talla ya se le muestra al cliente aparte: no hables de stock, tallas ni disponibilidad".
+
+**4. Medicion Fase A2** (mismo criterio de 7.52):
+- **La frase**: tests unitarios exhaustivos contra la foto del catalogo; sin juez.
+- **El texto del LLM**: el juez solo extrae; el texto no debe hablar de stock.
+- **Bateria**: la de 7.54, mas casos nuevos de boton (producto en contexto), memoria (pregunta sobre un producto de un
+  turno anterior) y ambiguedad ("el Kika en M").
+- **(a)** se evalua sobre la respuesta completa (frase + LLM).
+
+**Sub-decisiones [Y] (con valor por defecto propuesto)**:
+- D1: si el cliente nombra un producto que **no** se ha mostrado ("el abrigo beige"), el codigo no puede distinguirlo
+  con seguridad de una palabra cualquiera. Por defecto: frase de la talla en lo mostrado ("En talla M, de los productos
+  que te muestro: ..."), que siempre es verdad.
+- D2: posicion de la frase: **antes** del texto del LLM.
+- D3: memoria: productos de los **ultimos 3 turnos**.
+- D4: idiomas: **es/en/fr** (los del detector); de/it cuando el detector los soporte.
+
+**Decisiones [Y 04/12]**: D2, D3 y D4 como se proponen. **D1 cambia a propuesta de Yasmani**: si no se puede
+identificar el producto al que se refiere la clienta, no se lista nada; se le sugiere seleccionarlo con el boton
+"Hablar sobre este producto" de su tarjeta. Cubre el nombre corto o inexacto, el producto de hace mas de 3 turnos y
+la pregunta directa al abrir el chat. Regla final:
+
+| La pregunta... | Senal | Respuesta |
+|---|---|---|
+| encaja con 1-3 productos mostrados | nombre de modelo o color presente en sus titulos | frase de stock de esos productos |
+| encaja con mas de 3 | p. ej. "¿el rojo en M?" con muchos rojos | sugerencia del boton |
+| apunta a UN producto concreto que no se encuentra | articulo singular (el/la/the/le/la/l') o palabra que parece nombre de modelo sin coincidencia | sugerencia del boton |
+| es de categoria | plural o indefinido ("vestidos rojos", "un vestido") | la talla en los productos de este turno |
+
+Texto de la sugerencia (es): "No he podido identificar ese producto entre los que te he mostrado. Si es uno de
+estos, pulsa «Hablar sobre este producto» en su tarjeta y te digo su disponibilidad por talla." Sin afirmaciones de
+stock.
+
+**Aviso de rutas** [V, detector de reglas del laboratorio; H en produccion porque la capa MiniLM puede cambiar alguna]:
+con el boton activo, "¿Esta disponible en otras tallas?" e "Is it available in other sizes?" van a F-05
+(`product_availability`); "¿Lo tienen en M?", "¿que tallas tiene?" y la version francesa del chip van a la lista de
+resultados (R-40). La sugerencia del boton funciona del todo cuando R-40b este desplegado: no conviene separar mucho
+los dos despliegues.
+
+### 7.58 R-40 v2 implementada en el laboratorio y Fase A2 preparada (04/12) [V]
+
+**Que hace v2** (diseno 7.57; decisiones [Y 03-04/12]). Con el interruptor encendido y una pregunta de stock:
+1. El motor reune los IDs candidatos: el producto en contexto (boton o pagina), los de este turno (hasta 8) y los
+   de los 3 turnos anteriores.
+2. Pide titulo y stock de todos en **una** consulta GraphQL (`get_products_stock_by_ids`: titulo +
+   `variants(first: 12)`, maximo 32 IDs, por debajo del limite de 1.000 puntos de Shopify), con cache Redis de
+   120 s (`mcp:product:stock:v2:`), en paralelo con los precios.
+3. `stock_sentence.resolve_products` identifica el producto en cascada.
+4. `build_stock_sentence` escribe la frase (es/en/fr; sin cifras; "quedan pocas" = 1-3), que va **antes** del texto
+   del LLM (`prepend_stock_sentence`, un solo punto para todas las rutas del LLM).
+5. El LLM no recibe stock; recibe una nota: "La disponibilidad por talla ya se le muestra al cliente en un texto
+   aparte...: NO hables de stock, tallas ni disponibilidad".
+
+**Archivos** (laboratorio, base = produccion `9a457ef`; sha256, 12 caracteres):
+
+| Archivo | Cambio | sha256 |
+|---|---|---|
+| `src/api/core/stock_sentence.py` | **Nuevo**. Identificacion en cascada y frase es/en/fr | `d727598fc9de` |
+| `src/api/core/stock_question.py` | Detector (7.53) + `skip_response_cache` | `dc17be934a25` |
+| `src/api/core/product_stock_answers.py` | Reescrito: solo la consulta (titulo + stock, cache v2); fuera el bloque del LLM y la variante V2 | `19a384256c1d` |
+| `src/api/integrations/shopify_client.py` | `get_products_stock_by_ids` (sustituye a `get_variant_inventory_by_product_ids` de v1, que no llego a produccion) | `9bf6f36e4f4e` |
+| `src/api/mcp/engines/mcp_personalization_engine.py` | Flujo R-40 v2; nota "no hables de stock"; sin alerta F-05 ni clausula "solo si lo pregunta" cuando hay frase; nota tambien en el prompt de emergencia; frase antepuesta | `b8e05f036cb5` |
+| `src/api/core/mcp_conversation_handler.py` | Las preguntas de stock no leen ni escriben la cache de respuestas (TTL 300 s como antes para el resto) | `2492bb0c26e8` |
+| `env-vars.yaml` | Comentario de R-40 actualizado (mismas variables) | `15027ab12f65` |
+| `tests/unit/test_r40_stock_answers.py` | 201 pruebas (antes 84) | `2e67a989a9aa` |
+
+**Hallazgos de hoy** [V]:
+1. **Cache de respuestas** (R-46, nuevo). La clave no es la pregunta sino una "intencion" gruesa. En el turno 1 de una
+   sesion nueva, "¿tienen el vestido Kika rojo en M?" y "¿tienen el vestido Antonieta en S?" comparten clave. R-40 v2
+   hace que las preguntas de stock no usen esa cache.
+2. **Producto en contexto en la rama de productos**. Comparacion del prompt de produccion con el de v2 para los casos
+   del boton:
+   - hoy, con producto en contexto y alguna talla con 5 o menos, el LLM de la lista de resultados recibe la alerta de
+     F-05 con cifras ("Solo quedan 4 unidades disponibles en talla M") y la instruccion "NO menciones el stock... solo
+     si el usuario lo pregunta explicitamente";
+   - para el Midi Emma solo recibe "Solo quedan 5 unidades en talla L": el mismo defecto de informacion oculta de 7.56,
+     ahora tambien en esta ruta.
+   Con la frase de stock activa, v2 no da la alerta al LLM y cambia la instruccion a "ya se le indica aparte". Sin
+   pregunta de stock, todo sigue igual que en produccion.
+3. **Prompt de emergencia** (`prompt_build_error`): no llevaba la nota. Ahora la lleva. Lo destapo un fallo de mi
+   arnes (turnos de prueba incompletos), corregido con `ConversationTurn` reales.
+
+**Identificacion, ajustes durante la implementacion**:
+- "el Kika" o "el rojo" (articulo + nombre de modelo o color) cuentan como referencia concreta;
+- los materiales (velvet, velours, terciopelo...) no son nombres de modelo;
+- la frase de categoria se queda con los productos del color y la categoria de la pregunta (si queda alguno);
+- con todas las tallas en "quedan pocas", se dice una vez ("quedan pocas en todas").
+Resultado sobre las 126 preguntas de stock de la Fase A: 126/126 resuelven como se esperaba.
+
+**Comprobaciones** [V]:
+- **Pruebas**: 201 en `test_r40_stock_answers.py`, entre ellas un oraculo independiente. Cada talla de los 10 patrones
+  reales del catalogo, mas tallas inexistentes, talla unica y sin talla, en es/en/fr, contra textos escritos a mano a
+  partir de la politica. Ninguna cifra de unidades.
+- **Suite completa**: los mismos 40 fallos + 5 errores de la base; 1.311 pasan.
+- **Regresion del prompt** frente a produccion (`comparar_prompts_base.py`, motor de produccion `b06f9769`, 198 casos):
+  - interruptor apagado: 198/198 prompts identicos (system y user);
+  - encendido, controles: 30/30 identicos;
+  - con frase: solo cambian la nota (150) y, en los 18 casos del boton, la alerta F-05 y la instruccion.
+
+**Fase A2** (`/home/claude/lab/r40/fase_a2/`): bateria `bateria_r40_a2.json` (`7ccb59e90b83...`), congelada antes de
+generar respuestas.
+- **Casos**: los 52 de la Fase A + 14 nuevos (boton 6; memoria 5, uno de hace 4 turnos que debe sugerir el boton;
+  nombres ambiguos 3). Los casos I (producto no mostrado) piden ahora la sugerencia del boton (D1).
+- **Prompts**: 198 (`7bd78b4e8da3...`).
+- **Respuesta**: se arma como en produccion (frase + texto del LLM).
+- **Juez**: el mismo de la Fase A (prompt sha `0d6d93a8...`), dos veces por respuesta (completa y texto del LLM solo).
+- **Puntuacion**: `puntuar_r40_a2.py`, reglas de la Fase A.
+- **Paquete** (`...\r32_enrutado_26112026\r40_fase_a2\pkg`, 5 hashes comprobados en el equipo): `r40_fase_a2.ps1`
+  (`52f2306a5a4a...`). Unas 396 llamadas al redactor y unas 732 al juez, ~0,35 USD. Probado de punta a punta con un
+  OpenRouter falso local.
+
+### 7.59 R-40: resultados de la Fase A2 y correccion de la frase (04/12, ejecutada por Yasmani 03:08-03:12) [V]
+
+**Ejecucion**: 396 llamadas al redactor y 396 al juez, 0 errores. Un JSON del juez cortado; esa respuesta queda fuera
+(395 evaluables). Coste: 0,04 USD el redactor y 0,15 USD el juez. Latencia del redactor: p50 1,4 s.
+`r40_a2_respuestas.jsonl` sha256 `5d6a8c4f...`, `r40_a2_juez.jsonl` `940d2126...`, ambos comprobados al copiarlos.
+
+**Puntuacion** (`puntuar_r40_a2.py`), comparada con la Fase A (v1, el LLM redactaba el stock):
+
+| | Fase A V2 (03/12) | **Fase A2 (v2, frase del codigo)** |
+|---|---|---|
+| (b) contienen el dato preguntado | 93,7 % | **335/335 (100 %)**, todos los grupos y los 3 idiomas |
+| (a) respuestas con afirmaciones falsas (revision manual) | 13 reales + 8 no respaldadas | **4**, todas por la frase (ver abajo) |
+| Cifras de unidades / presion | 0 / 1 | 0 / 0 |
+| El texto del LLM, solo, habla de stock | (no aplica) | 1/335, y lo que dice es verdad ("autres couleurs disponibles") |
+| (c) controles: detector apagado / sin hablar de stock | 60/60 / 60/60 | 60/60 / 60/60 |
+
+Los 14 casos nuevos (boton 6, memoria 5, ambiguos 3) responden 84/84, incluidos los que deben sugerir el boton
+(producto de hace 4 turnos, "el Kika" con 4 Kika).
+
+**Revision manual de las 4 respuestas marcadas** (y de la del JSON cortado):
+- **Todas son el caso N11** (Vestido Ada: S=4, M=5, L=3).
+- **Error de redaccion de la frase, no del LLM.** El codigo escribia "Tallas disponibles: S, M y L (quedan pocas)"
+  con la intencion "(quedan pocas)" = solo la L. Cualquier lector (el juez, y un cliente) lo entiende como si las tres
+  tallas tuvieran pocas unidades.
+- **Es determinista**: esta en todas las respuestas de ese caso, en los 3 idiomas. El juez lo marco en 4 de 6, y la del
+  JSON cortado tambien lo muestra.
+- El mismo patron ("39 (quedan pocas) y 40") aparecia en N13 y B03, y en la lista de categoria de C05.
+
+**Correccion** (`stock_sentence.py`, sha `db1f9483d194`):
+- la marca dice que tallas o que productos tienen pocas: "S, M y L (quedan pocas en L)", "37, 38, 39 y 40 (quedan
+  pocas en 39)";
+- si solo hay una talla con stock, "M (quedan pocas)"; si todas tienen pocas, "(quedan pocas en todas)";
+- las listas de categoria van en dos grupos: "tienen stock: A y B; quedan pocas en C".
+
+**Pruebas de la correccion**:
+- nueva prueba `test_few_marker_is_never_ambiguous`: con varias tallas en stock y alguna con pocas unidades, la marca
+  suelta no puede aparecer y la explicita nombra exactamente las tallas con pocas;
+- contra la version anterior, reconstruida en una copia, la prueba falla en 9 casos (3 patrones x 3 idiomas); con la
+  correccion pasa. Es decir, la prueba detecta el defecto;
+- 232 pruebas de R-40;
+- suite completa: los mismos 40 fallos + 5 errores; 1.342 pasan.
+
+**Efecto en la bateria**:
+- el prompt del LLM no cambia: 198/198 identicos (`prompt_sha256`). El texto del LLM grabado en la A2 sigue valiendo;
+- cambian 12 frases (N11, N13, B03 y C05 x 3 idiomas), que afectan a 24 respuestas;
+- prompts `prompts_r40_a2.jsonl` nuevo: `78054948865c...`.
+
+**Fase A2b (pendiente de ejecutar)**: el mismo juez vuelve a leer esas 24 respuestas con la frase corregida y el
+texto del LLM ya grabado.
+- Script: `r40_fase_a2_rejuzgar.py` (`3b21575c26ed...`).
+- Paquete: `...\r40_fase_a2\pkg2`, `r40_fase_a2b.ps1` (`14fb33685f2b...`). Verifica tambien el hash de la grabacion
+  A2 que reutiliza.
+- 24 llamadas, ~0,01 USD. Hashes comprobados en el equipo.
+
+### 7.60 R-40: Fase A2b, cierre de la evaluacion en el laboratorio (04/12, ejecutada por Yasmani 03:28-03:29) [V]
+
+**Ejecucion**: 24 llamadas al juez, 0 errores, 0 JSON no validos, 0,007 USD. `r40_a2b_juez.jsonl` sha256 `9b0f24fa...`,
+comprobado al copiarlo. Las 24 respuestas (N11, N13, B03 y C05 x 3 idiomas x 2 repeticiones), con la frase corregida y
+el texto del LLM grabado en la A2, sustituyen a las originales en la puntuacion. Ficheros combinados:
+`run1/r40_a2b_respuestas_combinadas.jsonl` y `run1/r40_a2b_juez_combinado.jsonl`. La respuesta del JSON cortado (N11-en
+rep 1) queda evaluada.
+
+**Resultado final de R-40 v2 en el laboratorio** (396/396 evaluables):
+
+| Criterio (7.52) | Resultado | |
+|---|---|---|
+| (a) 0 afirmaciones de stock falsas en 2 repeticiones (respuesta completa) | **0** | cumple |
+| (b) >= 90 % con el dato preguntado | **336/336 (100 %)**; todos los grupos y es/en/fr 112/112 | cumple |
+| (c) controles: detector apagado >= 97 % / sin hablar de stock | 60/60 / 60/60 | cumple |
+| Politica [Y 02/12]: sin cifras de unidades, sin presion | 0 / 0 | cumple |
+| El texto del LLM, solo, habla de stock | 1/336, y es verdad | - |
+| (d) +<= 400 ms p50 | se mide en produccion (Fase B) | pendiente |
+
+Comprobacion manual de la lectura del juez con la frase nueva: N11 es/en/fr -> S y M "available", L "few_left"; N13 ->
+solo la 39 "few_left". Es exactamente lo que dice el stock.
+
+**Siguiente**: paquete de despliegue de R-40 v2 (un cambio por despliegue; commit antes de desplegar; base del mismo dia),
+con sondas en produccion antes y despues:
+- respuestas reales con producto nombrado, boton, memoria y categoria;
+- latencia del criterio (d);
+- que la cache no se use en las preguntas de stock;
+- controles.
+Despues, R-40b (F-05 con la misma frase, 7.56).
+
+### 7.61 R-40: paquete de despliegue (04/12)
+
+**Carpeta**: `...\diag_14112026\r32_enrutado_26112026\r40_despliegue_04122026\pkg`. Esta dentro de la carpeta conectada:
+el laboratorio lee directamente las sondas y la validacion. Los 16 ficheros se comprobaron por hash en el equipo.
+Mismo procedimiento que R-38, con estos pasos:
+- `r40_0_sondas.ps1 -Fase antes`: linea base de hoy;
+- `r40_1_aplicar_probar_commit.ps1`: aplica, prueba y hace los commits;
+- `r40_2_construir_desplegar.ps1`: construye y despliega por digest;
+- `r40_0_sondas.ps1 -Fase despues`;
+- `r40_3_validar.ps1`;
+- `r40_vuelta_atras.ps1`, por separado.
+
+**Punto de partida** [V 04/12]:
+- rama `feature/visual_search`, HEAD `4b1391e`; produccion `retail-recommender-00353-9cm` (R-38 T5p);
+- los 3 ficheros que cambian tienen los hashes de produccion (`5c4fd728`, `b06f9769`, `673648e7`) y los 4 nuevos no
+  existen;
+- `env-vars.yaml` es la version de Yasmani sin commit (`b49b6318`: los 2 comentarios de T1/T5p), sobre la que se
+  construyo la de R-40 (`15027ab1`: 49 variables normales + 11 secretas = 60).
+
+**Manifiesto** (`MANIFIESTO_r40.txt`):
+- `stock_question.py`, `stock_sentence.py`, `product_stock_answers.py` y `test_r40_stock_answers.py` (nuevos);
+- `shopify_client.py`, `mcp_personalization_engine.py`, `mcp_conversation_handler.py` y `env-vars.yaml`;
+- el DCT (YA_EN_REPO).
+
+**Diferencia con R-38 en `r40_1`**: antes de copiar guarda una copia de los ficheros que va a sobrescribir y, si las
+pruebas fallan, restaura desde ella. Con `git checkout` se perderian los comentarios sin commit de `env-vars.yaml`.
+
+**Pruebas que ejecuta**: R-40 + R-38 + R-37 + R-36 + R-32 + configuracion por uso + handler + reglas + capa 3 +
+disponibilidad. En el laboratorio, 555 en verde con la prueba desactualizada de la capa 3 excluida de forma visible.
+
+**Commits**:
+- A: codigo + configuracion + prueba;
+- B: DCT + backlog de color + `r40_stock_prueba/`, con rutas explicitas.
+
+**Sondas** (`sondas_r40.json`, 18 sondas x 3 rondas + 1 calentamiento, ~6 min): producto nombrado (4), categoria (3,
+una con una talla que no tiene nadie), producto no mostrado (1), boton via `widget_context.product_id` (2), boton por
+la ruta F-05 (1, informativa para R-40b), memoria en 2 turnos (1), par de cache (1) y controles (5).
+- Cada sonda usa su propio `user_id`. Hallazgo al preparar el paquete: sin `user_id`, todas las peticiones son
+  "anonymous", y la cache de respuestas (R-46) podria mezclar sondas. El par de cache comparte usuario a proposito.
+- Se guarda cada respuesta completa: texto, productos mostrados, `metadata.stock_answer` y la marca de cache.
+- El laboratorio comprueba despues cada frase contra el stock real de Shopify, recalculandola con `stock_sentence`
+  sobre los mismos productos.
+
+**Validacion** (`r40_3_validar.ps1`):
+- servicio: revision, digest, 60 variables;
+- base de conocimiento es/en/fr;
+- antes 0 frases; despues frase en todas las preguntas de stock y en 0 controles;
+- resolucion por sonda;
+- 0 preguntas de stock desde la cache;
+- criterio (d): mediana de las rondas 2-3, stock despues menos antes <= 400 ms;
+- ERROR de la revision nueva;
+- lineas `product_stock_answer` (resolucion, errores de la consulta, ms).
+
+**Vuelta atras**:
+- opcion 1: trafico a `00353-9cm`;
+- opcion 2, sin cambiar de imagen: `PRODUCT_STOCK_ANSWERS_ENABLED=false` con `--update-env-vars`.
+
 ## 8. Lecciones
 
 - **Un respaldo que pasa a principal necesita la evaluacion del principal**: GPT-4o-mini se eligio como respaldo
@@ -2216,3 +2954,32 @@ desplegar codigo: `INTENT_ROUTER_TRIGGER=t1`.
 - **La cache hace mentir a las sondas repetidas**: la segunda y la tercera ronda de las mismas consultas tardan la
   mitad porque las respuestas ya estan guardadas. Para estimar lo que espera un cliente nuevo cuenta la primera
   pasada (y, mejor aun, consultas que nunca se hayan hecho).
+- **Escribir en un sistema externo: leer, verificar la correspondencia, guardar el estado previo y comparar al
+  escribir**. Los 328 identificadores se generaron por patron, pero se comprobaron uno a uno contra Shopify antes de
+  escribir. La escritura comparaba la cantidad actual (`changeFromQuantity`) y llevaba una clave de idempotencia. Un
+  identificador mal copiado o un reintento accidental no podia tocar otro producto ni duplicar el stock.
+- **Revisar un detector con el habla real del mercado, no solo con el conjunto de prueba**: el conjunto independiente
+  no tenia "en 40 lucas" ni "en 35 mil", y el detector las habria tomado por tallas. Pensar en como pregunta un
+  cliente chileno por precio encontro el fallo antes de medir; ahora esta en las pruebas.
+- **Leer el prompt que de verdad recibe el modelo, no el que uno imagina**: R-40 se diseno pensando que el redactor
+  "responde a la pregunta"; generar el prompt real con el motor real para la bateria mostro que la pregunta no esta.
+  Antes de evaluar un cambio de prompt, imprimir uno completo.
+- **Dar el dato correcto a un LLM no garantiza que lo repita bien**: con la tabla de stock exacta en el prompt,
+  gpt-4o-mini dijo cosas falsas en un 5-7 % de las respuestas. Leyo "quedan pocas" como agotada, extendio el estado
+  de un producto a otro y dio por disponible una talla inexistente. Cuando el requisito es "0 errores", el dato
+  critico no puede depender de que el modelo razone bien sobre una tabla.
+- **Revisar a mano tambien lo que el juez marca como falso**: 5 de las 46 marcas eran errores del juez y 2 frases
+  eran ambiguas. Sin esa revision, las cifras habrian exagerado los errores en un 15 %.
+- **Comparar el prompt nuevo con el de produccion, byte a byte, en todos los casos de la bateria**: confirma que el
+  cambio solo toca lo que debe (198/198 identicos con el interruptor apagado). Ademas destapo como trata hoy
+  produccion el producto en contexto (cifras de F-05 en la rama de productos), algo que ninguna prueba unitaria
+  habria buscado.
+- **Un arnes de pruebas con objetos incompletos puede llevar el codigo por una ruta que produccion no usa**: los turnos
+  falsos hicieron fallar el constructor del prompt y el motor uso el prompt de emergencia. Usar los tipos reales
+  (`ConversationTurn`) en los arneses, y mirar que ruta se ejecuta, no solo el resultado.
+- **Que el codigo escriba la frase garantiza que es verdad, no que se entienda bien**: "S, M y L (quedan pocas)" era
+  correcto para el codigo (la marca iba con la L) y falso para cualquier lector. Una frase determinista tambien hay que
+  evaluarla leyendola como la leeria un cliente. El juez externo lo hizo; las pruebas unitarias no podian, porque
+  comprobaban lo que el codigo queria decir.
+- **Probar la prueba**: ejecutar la prueba nueva contra la version con el defecto (que falle) y contra la corregida
+  (que pase) demuestra que la prueba vigila lo que dice vigilar.
