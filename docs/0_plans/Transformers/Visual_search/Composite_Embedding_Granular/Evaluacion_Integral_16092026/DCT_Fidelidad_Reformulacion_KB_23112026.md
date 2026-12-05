@@ -83,14 +83,16 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-37 | **Preguntas de manchas y cuidado que no llegan a la pagina de cuidado** [V, laboratorio 28/11, 7.35]: en ingles, el patron de compra `\b(take|get)\b` reconoce "get" en "how do i get it out" y la proteccion del detector hibrido impide que sklearn o el LLM lo corrijan (-> productos); en espanol faltan palabras clave de cuidado (mancha, quitar, sacar, desteñir, encoger) y MiniLM decide (-> tallas). En los conjuntos: 3 de 6 consultas de manchas fallan; 26 de 33 preguntas de cuidado aciertan | Media (preguntas de cuidado habituales; el cliente recibe productos o la guia de tallas) | **Desplegado y validado el 30/11** en `00352-wlw` (7.37-7.40): regla previa de manchas; sondas 12 -> 18 de 20, 20/20 como se predijo, 0 empeoran |
 | R-39 | **La primera peticion tras un rato sin trafico tarda ~100-120 s** [V, cuatro veces]: 111,9 s (28/11, 02:00, `00349-88s`), 103,3 s (30/11, 11:05, `00351-8xn`), 121,9 s (02/12, 15:39, `00352-wlw`) y **115,9 s (02/12, 16:44, `00353-9cm`, tras solo ~38 min sin trafico)**; la primera tras horas o minutos sin trafico; la primera despues de un despliegue tarda 2-4 s. El servicio tiene `minScale=0` (decision de coste para la fase previa al lanzamiento, GCP_Cost_Analysis 02/06/2026), pero ese analisis suponia arranques en frio de 8-15 s, no ~100 s | Alta cuando haya clientes (el primer cliente tras un periodo sin trafico esperaria ~100 s o el widget daria error); nula hoy (tienda de demostracion) | Registrado; antes del lanzamiento: medir de que se compone el arranque (logs de inicio) y decidir `minScale=1` o un calentamiento programado (accion 5 de GCP_Cost_Analysis) |
 | R-38 | **Evaluar T5 (el LLM decide casi todo) con el codigo actual y con un conjunto parecido al trafico real** (decision [Y] 01/12: empezar por el paso 1, sin coste) | Media (calidad: errores "seguros" que T1 no ve) | Paso 1 hecho (7.41): T5p 429 -> 475 de 507 con 3 perdidas (2 ambiguas). Paso 2 hecho (7.45): en el conjunto independiente **T5p cumple el criterio de 7.42** en las dos repeticiones (T1 204/205 -> T5p 222/223 de 240, 0 perdidas); T5 no (19-22 compras perdidas). **Desplegado y validado** (7.47): `00353-9cm` (commits `9a457ef` codigo, `e535848` DCT): 27/27 sondas como predijo el laboratorio, correctas 17 -> 25, 0 empeoran, 15 llamadas al LLM (previsto 15). Latencia en caliente medida (7.48): el LLM anade ~0,6-1 s solo a los mensajes que consulta; lo demas vuelve a la linea base. **Cerrado**: T5p queda en produccion |
-| R-40 | **Una pregunta sobre UN producto concreto nombrado fuera de su ficha no recibe una respuesta directa** [V, lectura de codigo 02/12; detectado al revisar las etiquetas de R-38, caso D]: "¿que tallas tienen del abrigo beige?" o "quiero el vestido rojo en S, esta disponible?" van hoy a productos (una lista) o a la pagina general de disponibilidad; ninguna de las dos responde "si, el abrigo beige esta en S y M". El sistema ya sabe dar esa respuesta cuando el cliente esta en la ficha (`get_product_context(handle)` + F-05 `_build_availability_context_block`, solo con `validated_product_id`); falta resolver el producto nombrado ("el abrigo beige" = uno; "abrigos beige" = una categoria) y reutilizar ese camino | Media (calidad: es una de las consultas mas frecuentes en moda; ~4-6 % del conjunto independiente) | **En curso** (7.49, 02/12): investigado; alcance decidido [Y]: el redactor de productos recibe el stock real por talla de los productos mostrados; stock de prueba en 103 productos de la tienda demo **aplicado y verificado** (7.51); diseno (7.52) y decisiones [Y] (7.53); Fase A (v1, el LLM redacta el stock): **no cumple (a)** (7.55). **v2: la frase la escribe el codigo** [Y 03-04/12] (7.57), implementada en el laboratorio (7.58). **Fase A2 + A2b: cumple el criterio completo en el laboratorio** (0 afirmaciones falsas, 100 % con el dato, controles 60/60; 7.59-7.60). Paquete de despliegue listo (7.61); pendiente de ejecutar |
+| R-40 | **Una pregunta sobre UN producto concreto nombrado fuera de su ficha no recibe una respuesta directa** [V, lectura de codigo 02/12; detectado al revisar las etiquetas de R-38, caso D]: "¿que tallas tienen del abrigo beige?" o "quiero el vestido rojo en S, esta disponible?" van hoy a productos (una lista) o a la pagina general de disponibilidad; ninguna de las dos responde "si, el abrigo beige esta en S y M". El sistema ya sabe dar esa respuesta cuando el cliente esta en la ficha (`get_product_context(handle)` + F-05 `_build_availability_context_block`, solo con `validated_product_id`); falta resolver el producto nombrado ("el abrigo beige" = uno; "abrigos beige" = una categoria) y reutilizar ese camino | Media (calidad: es una de las consultas mas frecuentes en moda; ~4-6 % del conjunto independiente) | **En curso** (7.49, 02/12): investigado; alcance decidido [Y]: el redactor de productos recibe el stock real por talla de los productos mostrados; stock de prueba en 103 productos de la tienda demo **aplicado y verificado** (7.51); diseno (7.52) y decisiones [Y] (7.53); Fase A (v1, el LLM redacta el stock): **no cumple (a)** (7.55). **v2: la frase la escribe el codigo** [Y 03-04/12] (7.57), implementada en el laboratorio (7.58). **Fase A2 + A2b: cumple el criterio completo en el laboratorio** (0 afirmaciones falsas, 100 % con el dato, controles 60/60; 7.59-7.60). Paquete de despliegue (7.61) **ejecutado 04/12: produccion `retail-recommender-00354-snc`** (commits `60df8b6` + `d6e952f`, sin push). Validacion (7.62): 0 afirmaciones de stock falsas (36/36 frases identicas al recalculo con el stock real), controles 18/18, cache 0, latencia -57 ms; **(b) no se cumple: 4 de 36 frases hablan de un producto equivocado** (coincidencia solo por color: "el midi Emma negro", "el Kika rosado"). Yasmani lo mantiene activo (tienda de prueba, sin clientes reales; 05/12). **R-40.1 lista en el laboratorio** (7.63): corrige los 4 casos sin cambiar ninguna otra de 234 resoluciones. Va en el mismo despliegue que R-40b [Y 05/12], con interruptor, commit y sondas propios de cada uno (7.64) |
 | R-41 | **Respuestas combinadas: productos + una frase de la politica** ("zapatillas con envio gratis", "un vestido que pueda devolver", "que llegue antes del sabado") [registrado 02/12, casos A y B de 7.44]: hoy el cliente ve productos sin la condicion que pidio | Media (~10 % del conjunto independiente) | Registrado [Y 02/12]; despues de R-38 y R-40. Si se adopta T5p, el LLM podria devolver una segunda etiqueta (producto + tema). Necesita una bateria de fidelidad: el redactor de productos no debe inventar politicas ("todas tienen envio gratis" cuando hay minimo) |
 | R-42 | **Pregunta de aclaracion en los casos de verdad ambiguos** ("me llego un bolso con el cierre roto": ¿llego danado o se rompio con el uso?) [registrado 02/12, caso C de 7.44] | Baja-media (~2-5 %) | Registrado [Y 02/12]; con trafico real (estado entre mensajes, opciones en el widget, riesgo de preguntar de mas). Alternativa intermedia: que la respuesta de una pagina enlace a la otra (toca el prompt de reformulacion: volver a medir fidelidad). **Mejora futura** [Y 02/12]: no se implementa en esta sesion |
 | R-43 | **Inventario simulado con numeros aleatorios en los endpoints REST de productos** [V, lectura de codigo 02/12]: `src/api/inventory/inventory_service.py::_fetch_shopify_product` devuelve `inventory_quantity = random.randint(0, 50)`, y `routers/products_router.py` lo usa en `/products` (enriquecer y filtrar disponibles) y en otro listado. El chat NO lo usa (el stock del chat sale de Shopify GraphQL: `get_product_context_by_handle`). Riesgo: cualquier pantalla o cliente que use esos endpoints muestra disponibilidad inventada | Media (veracidad, si algo los consume) | Registrado; comprobar si el widget o la tienda llaman a esos endpoints y, si si, sustituir por el stock real o quitar el enriquecimiento. No se toca en R-40 |
 | R-44 | **La busqueda no tiene en cuenta el stock ni la talla pedida** [V, lectura de codigo 02/12, diseno de R-40]: "¿tienen vestidos rojos en S?" puede mostrar vestidos rojos sin la S. Con R-40 la respuesta lo dira con honestidad, pero seria mejor mostrar primero los que si la tienen | Media (calidad de la busqueda) | Registrado; despues de R-40 (cambia el orden de los resultados: medir con cuidado) |
 | R-45 | **El redactor de productos no recibe la pregunta actual del cliente** [V, lectura de codigo 03/12]: `routers/mcp_router.py` llama a `get_mcp_conversation_recommendations` (l. 997, que llama al redactor) ANTES de guardar el turno (`add_conversation_turn_with_recommendations`, l. 1035). El prompt solo lleva el historial de los turnos ANTERIORES ("(primera consulta del usuario)" en el primer mensaje) y `current_query` solo se usa para una comprobacion interna. El texto pide "por que estos productos son ideales para su busqueda" sin decirle cual fue la busqueda; el modelo lo deduce de los titulos | Media (calidad de todas las respuestas de productos; en R-40 impide responder por el producto nombrado) | Registrado. En R-40 se mide una variante que anade la pregunta SOLO al bloque de stock (`PRODUCT_STOCK_INCLUDE_QUESTION`, 7.54). Arreglarlo para todas las respuestas cambia todos los textos de productos: medir aparte |
-| R-40b | **F-05 (disponibilidad del producto en contexto: pagina o boton) pasa a usar la frase de stock de R-40** [Y 03/12, opcion A]. Hoy F-05: cifras exactas con umbral 5; con alerta oculta al redactor las tallas con 6 o mas unidades y las agotadas (7.56); bloque de alerta solo en es/en. Conservar la talla habitual de la clienta (F-02) y el texto fijo de agotado total | Media (respuestas incompletas o falsas posibles en la ruta mas fiable) | Segundo despliegue, despues de R-40; medicion propia |
+| R-40b | **F-05 (disponibilidad del producto en contexto: pagina o boton) pasa a usar la frase de stock de R-40** [Y 03/12, opcion A]. Hoy F-05: cifras exactas con umbral 5; con alerta oculta al redactor las tallas con 6 o mas unidades y las agotadas (7.56); bloque de alerta solo en es/en. Conservar la talla habitual de la clienta (F-02) y el texto fijo de agotado total | Media (respuestas incompletas o falsas posibles en la ruta mas fiable) | Segundo despliegue, despues de R-40; medicion propia. Lectura de codigo 05/12 (7.63): el bloque de alerta con cifras entra en el prompt de la KB en CUALQUIER subtema con producto en contexto (envio, material, tallas), no solo en disponibilidad; la nota de F-02 pide al LLM confirmar la talla habitual; la plantilla de agotado total cubre es/en/fr/de/it y la frase solo es/en/fr. **Implementado en el laboratorio** (7.64, decisiones 1-4 [Y 05/12]); regresion del prompt correcta. **Fase B (7.65): no cumple (a)**: el texto del LLM contradice la frase en un caso (2/2 repeticiones) y en ~47 % de las respuestas sugiere que el producto podria no estar disponible; **decision [Y 05/12]: con frase, solo la frase, sin LLM** (7.66); implementado y medido en el laboratorio. Paquete de despliegue R-40.1 + R-40b listo (7.67); pendiente de ejecutar |
 | R-46 | **Colision de claves en la cache de respuestas personalizadas** [V, lectura de codigo 04/12; H: que el user_id del widget se conserve entre sesiones]. La clave (`DiversityAwareCache._generate_diversity_aware_key`) no usa la pregunta literal sino una "intencion" gruesa (`_extract_semantic_intent`: toda pregunta con "vestido" -> `initial_<categoria>`), mas usuario, numero de turno, productos ya mostrados y mercado. En el turno 1 de una sesion nueva (sin productos mostrados), dos preguntas distintas de la misma categoria comparten clave y la segunda recibe la respuesta (texto y productos) de la primera durante el TTL (300 s) | Media (respuestas y productos de otra pregunta) | R-40 lo evita para las preguntas de stock (no usan esa cache). El caso general queda registrado: medir en produccion cuantas veces ocurre antes de cambiar la clave |
+| R-47 | **La pagina de tallas (KB `product_sizing`) afirma disponibilidad sin mirar el stock** [V, sondas R-40 04/12, X1 antes y despues]: "¿tienen vestidos midi en talla XL?" va a la base de conocimiento y responde "Si, tenemos vestidos midi en talla XL" seguido de la guia de medidas. Ninguna parte del sistema comprobo que haya un vestido midi en XL con stock | Media (afirmacion de stock no verificada) | Registrado 05/12; preexistente (igual antes de R-40). Opciones a evaluar: que el enrutado mande las preguntas "tienen X en talla Y" a productos, o que la reformulacion de esa pagina no afirme existencias |
+| R-48 | **Una pregunta en frances se responde en espanol** [V, sondas R-40 04/12, N3 antes y despues]: "la robe Antonieta rouge est disponible en S ?" recibe todo en espanol (texto del LLM y, desde R-40, la frase de stock, que sigue al idioma detectado). El control en frances (Z5) si sale en frances: la deteccion falla en frases cortas con palabras que tambien son espanolas (la, est, disponible, en) | Baja-media | Registrado 05/12; preexistente. Relacionado con R-20 (puerta que no reconoce el frances) |
 | R-26 | **El servicio de embeddings usa un modelo que Liquid marca como obsoleto**: `LiquidAI/LFM2-ColBERT-350M` (`colbert_retriever.py` L27); sucesor `LFM2.5-ColBERT-350M` [V, liquid.ai/models]. Los pesos se descargan al construir la imagen (Dockerfile L58) y en ejecucion no hay descarga: no afecta al servicio actual [V]. La proxima construccion de la imagen depende de que Hugging Face siga sirviendo los pesos obsoletos [H] | Baja | Registrado. "Retirar el codigo LFM" (R-8) no incluye esta parte: la fase C de ColBERT esta activa (`LFM_COLBERT_ENABLED=true`) |
 
 Observaciones:
@@ -2837,6 +2839,298 @@ la ruta F-05 (1, informativa para R-40b), memoria en 2 turnos (1), par de cache 
 - opcion 1: trafico a `00353-9cm`;
 - opcion 2, sin cambiar de imagen: `PRODUCT_STOCK_ANSWERS_ENABLED=false` con `--update-env-vars`.
 
+### 7.62 R-40: despliegue y validacion en produccion (04/12, ejecutado por Yasmani 23:29-23:46; lab 05/12) [V]
+
+**Despliegue** (salidas `salida_r40_*.txt` y `sondas_r40_{antes,despues}.jsonl` en `r40_despliegue_04122026`):
+- `r40_1`: los 8 ficheros copiados y verificados por hash; 555 pruebas en verde; commit A `60df8b6` (codigo) y commit B
+  `d6e952f` (DCT, backlog de color y `r40_stock_prueba/`). Sin push.
+- `r40_2`: imagen `d6e952f`, digest `sha256:f21e78cf4c4a…`; revision **`retail-recommender-00354-snc`** con el 100 % del
+  trafico (anterior `00353-9cm`).
+- `r40_3`: digest desplegado = construido; 60 variables (11 secretas), `PRODUCT_STOCK_ANSWERS_ENABLED=true`,
+  `PRODUCT_STOCK_CACHE_TTL_S=120`; KB es/en/fr HTTP 200; 0 lineas ERROR en la revision nueva.
+
+**Sondas**: 60 peticiones antes y 60 despues, 0 errores. Antes, 0 frases de stock.
+
+| Criterio | Resultado | Cumple |
+|---|---|---|
+| (a) 0 afirmaciones de stock falsas | 36/36 frases de produccion identicas, caracter a caracter, a las que calcula el codigo del laboratorio (`60df8b6`) con el stock real leido de Shopify el 05/12 ~00:10 (`stock_vivo_05122026.txt`, 58 productos). Ninguna dice algo falso del producto que nombra | Si |
+| (b) >= 90 % con el dato pedido | 32/36 correctas (89 %): 13 con el dato (contexto 6, categoria 6, nombrado 1) y 19 sugerencias del boton correctas (el producto nombrado no estaba entre los mostrados: lo confirman los titulos). **4 hablan de otro producto** (ver abajo) | **No** |
+| (c) controles | 18/18 sin frase (incluido el turno 1 de la memoria); el texto del LLM no habla de stock salvo 1 frase generica verdadera ("el Kika verde ... esta disponible", con S8/M7/L6) | Si |
+| (d) latencia | mediana de las preguntas de stock, rondas 2-3: 2243 ms antes, 2186 ms despues (-57 ms, 26 medidas). Consulta de stock en los logs: mediana 198 ms (max 293), en paralelo con los precios | Si |
+| Cache | 0 preguntas de stock servidas desde la cache de respuestas (antes, el par de cache: 3 de 3 desde la cache, R-46) | Si |
+
+**El defecto: coincidencia solo por color** [V, recalculo en el laboratorio]:
+- T1 "¿que tallas tiene el midi Emma negro?" (3 de 3 rondas). La busqueda no mostro el Emma negro (R-44). La frase habla
+  de los productos negros mostrados: "Conjunto ... Alicia Lentejuelas Negro: esta agotado en todas las tallas. Colaless
+  Anastasia Negro: ..." (r1), parches y lenceria negros (r2), pijama y sujetador negros (r3).
+- M1 turno 2 "¿el Kika rosado lo tienen en M?" (ronda 1). Responde por "Vestido De Fiesta Largo Jose Un Hombro Hot Pink:
+  la talla M esta agotada". En las rondas 2 y 3 dio el boton (correcto).
+- Lo que se dice de esos productos es verdad (todos a 0), pero la clienta pregunto por otro. Riesgo para la tienda:
+  puede leer "agotado" y creer que su producto lo esta.
+- Causa en `resolve_products`: "Emma" y "Kika" no estan en ningun titulo mostrado, pero la regla de "nombre desconocido"
+  (`_unknown_name_next_to_category`) solo lo detecta pegado a una CATEGORIA ("vestido Olivia", "zapato Palma").
+  "midi" es un estilo y "rosado" un color, asi que la regla no salta. Despues, "el ... negro" / "el ... rosado" cuenta
+  como referencia concreta con color, y el filtro por color deja 1-3 productos: resolucion "nombrado".
+- Por que el laboratorio no lo vio: en las baterias A y A2, todos los casos de "producto no mostrado" (I01-I03, M04, A01)
+  ponian el nombre junto a una categoria. Ningun caso tenia el nombre junto a un estilo, junto a un color o sin
+  categoria.
+
+**Correccion propuesta (R-40.1)**: si la pregunta tiene una palabra desconocida (ni en los titulos mostrados, ni
+generica, color, estilo, categoria, adjetivo, material o talla) junto a una categoria, un estilo o un color, y no hay
+ninguna palabra de modelo encontrada, la respuesta es el boton. Se anade un punado de adverbios a las palabras
+genericas (tambien, todavia, aun, ahora, also, still, aussi, encore...) para que "¿el rojo tambien lo tienen en M?" siga
+resolviendo. Medicion: pruebas unitarias con los casos de produccion (deben fallar antes y pasar despues), resolucion
+de las 66 x 3 preguntas de A2 sin cambios fuera de los casos nuevos, y una bateria nueva de "nombre no mostrado" con
+estilo, color y sin categoria. Solo cambia `stock_sentence.py`: el prompt del LLM no cambia.
+
+**Otros hallazgos de las sondas**:
+- X1 "¿tienen vestidos midi en talla XL?" va a la pagina de tallas de la KB (antes y despues), que responde "Si, tenemos
+  vestidos midi en talla XL" sin mirar el stock: R-47. R-40 no actua ahi (solo en la rama de productos).
+- N3 (frances) se responde entero en espanol, antes y despues: R-48. La frase de R-40 sigue al idioma detectado, asi
+  que es coherente con el resto de la respuesta.
+- F1 (ruta F-05, informativa para R-40b): "la talla L solo tiene 5 unidades ... Para otras tallas, te recomiendo revisar
+  la pagina del producto". Stock real del Emma negro: XS 8, S 7, M 6, L 5. Confirma 7.56: F-05 da cifras exactas y oculta
+  las tallas con 6 o mas. Es el objeto de R-40b.
+- B1 r2: el texto del LLM recomienda "Chaqueta de Piel Sintetica Negra" y "Chaqueta Oversized Gris", que no estan entre
+  los productos mostrados [V en las sondas; H: preexistente, misma familia que R-45]. Fuera del alcance de R-40.
+- Logs: 31 lineas `product_stock_answer` frente a 36 frases [H: `--limit=8000` sobre 3 h de logs o retraso de
+  ingestion; reparto boton 16 / contexto 6 / categoria 5 / nombrado 4, faltan de varias resoluciones]. 0 errores y 0
+  avisos `[r40_stock]`. Los metadatos de las 60 respuestas ya prueban la aplicacion; no bloquea.
+
+**Decision pendiente [Y]**: mantener R-40 activo mientras se prepara R-40.1, o apagarlo con
+`PRODUCT_STOCK_ANSWERS_ENABLED=false` (opcion 2 de `r40_vuelta_atras.ps1`, sin cambiar de imagen). El push espera a
+que R-40.1 cumpla el criterio (b) en produccion.
+
+### 7.63 R-40.1 en el laboratorio y alcance de R-40b (05/12)
+
+**Decision [Y 05/12]**: R-40 sigue activo mientras se corrige ("La tienda es de prueba y no tiene clientes reales asi
+que no hay riesgos en dejar R-40").
+
+**R-40.1** (solo `stock_sentence.py`; el prompt del LLM no cambia). La regla del nombre desconocido
+(`_unknown_name_in_reference`, sustituye a `_unknown_name_next_to_category`) cuenta una palabra que no esta en ningun
+titulo mostrado como nombre de modelo si aparece:
+1. junto a una categoria, en cualquier pregunta (la regla de R-40);
+2. junto a un estilo o un color, solo si la pregunta apunta a un producto ("el midi Emma negro", "el Kika rosado"). En
+   una pregunta de categoria ("vestidos de fiesta en tonos verdes") es una descripcion;
+3. hasta 2 palabras despues de un articulo definido (el, la, the, le, l'; sin demostrativos, porque "that looks" o
+   "esta disponible" no son referencias): "¿tienen el Emma en S?".
+Se anaden adverbios, cortesia y "tono/color" (es/en/fr) a las palabras genericas.
+
+Una primera version (sin exigir `specific` en la regla 2 y con demostrativos en la 3) cambiaba 6 resoluciones de A2
+que no debia ("boucles d'oreilles dorees", "that looks good", "tonos verdes"). Se ajusto antes de medir lo demas.
+
+**Medicion** [V]:
+- Resoluciones de las 234 preguntas conocidas (A2: 66 x 3 idiomas; produccion: 36), codigo `60df8b6` frente a R-40.1:
+  **cambian exactamente 4, las 4 de 7.62** (T1 x3, M1 r1: de "nombrado" con producto equivocado a boton). Las 230
+  restantes, identicas. Como `build_stock_sentence` no cambia, los resultados de A2/A2b (0 falsas, 336/336) siguen
+  valiendo.
+- Bateria nueva `bateria_r40_1.py` (18 casos x es/en/fr = 54): negativos con estructuras que A/A2 no tenian (nombre
+  junto a un estilo, junto a un color, sin categoria, en la memoria), sus gemelos positivos (el mismo nombre si
+  mostrado), adverbios ("el rojo tambien") y preguntas de categoria con palabras descriptivas. Codigo `60df8b6`: 36/54
+  (falla los 18 negativos: 15 eligen otro producto por el color y 3 dan frase de categoria). R-40.1: **54/54**.
+- Pruebas: 11 nuevas (`TestR401UnknownNameOutsideCategory`, casos reales de produccion). Con el codigo de `60df8b6`
+  fallan 5 (las de los casos reales y el nombre solo) y pasan 6 (positivos y descripciones). Con R-40.1, el fichero
+  da 243 en verde y la lista del paquete 566 (555 + 11).
+- Hashes del laboratorio: `stock_sentence.py` y `test_r40_stock_answers.py` en `/home/claude/lab/r40_1/code`.
+
+**Alcance de R-40b, lectura de codigo** (`kb_contextualizer.py`) [V]:
+- La respuesta de F-05 la escribe el LLM de la KB con el documento de disponibilidad y uno de dos bloques:
+  `_build_stock_alert_block` (si `stock_alert`: tallas con 1-5 unidades, con la cifra exacta y un ejemplo "te cuento
+  que la talla L solo tiene 5 unidades") o `_build_availability_context_block` (sin alerta: "Tallas disponibles: ...",
+  la nota de F-02 con la talla habitual de la clienta, o el aviso de agotado).
+- El bloque de alerta se anade con CUALQUIER subtema si hay producto en contexto (envio, material, tallas), no solo en
+  disponibilidad. Es la fuente de la sonda F1 de 7.62 (L con 5 unidades; XS 8, S 7 y M 6 no aparecen).
+- Agotado total: plantilla fija sin LLM en es/en/fr/de/it (sin cifras). La frase de R-40 solo existe en es/en/fr.
+- El detector de R-40 tambien se activa con "¿que talla me recomiendas?" (pregunta de tallas): R-40b debe limitarse al
+  subtema `product_availability`, no al detector solo.
+
+### 7.64 R-40b en el laboratorio (05/12)
+
+**Decisiones [Y 05/12]** ("Si, puedes proceder", sobre la propuesta de 7.63):
+- R-40.1 y R-40b van en el mismo despliegue. Cada uno tiene su interruptor, su commit y sus sondas, para conservar
+  lo que protege la regla de un cambio por despliegue: saber que cambio causo un problema y deshacer solo ese.
+- 1: la talla habitual de la clienta (F-02) la escribe el codigo ("Tu talla habitual, M, esta disponible"), no el
+  LLM.
+- 2: el bloque de alerta con cifras se quita tambien de las preguntas que no son de disponibilidad (envio, material,
+  tallas con producto en contexto).
+- 3: aleman e italiano, como hoy.
+- 4: agotado en todas las tallas: la plantilla fija de siempre.
+
+**Implementacion** (`/home/claude/lab/r40_1/code`, sobre el codigo de produccion; `kb_contextualizer.py` de partida
+`90a2c065`, igual al del repo):
+- `stock_question.py` (`4a1d369a`): interruptor propio `CONTEXT_STOCK_SENTENCE_ENABLED` (false por defecto en el
+  codigo).
+- `stock_sentence.py` (`9ff0a8a1`, incluye R-40.1): `customer_size_note()` y sus textos es/en/fr, con la misma
+  politica (disponible, quedan pocas, agotada, no viene en tu talla; sin cifras).
+- `kb_contextualizer.py` (`498eb60c`):
+  - `generate_contextual_answer` conserva su firma y pasa a ser una envoltura. Calcula la frase
+    (`_plan_context_stock_sentence`), llama al nucleo (`_generate_contextual_answer_core`, el cuerpo de antes con dos
+    parametros nuevos) y antepone la frase. Si el LLM falla, devuelve solo la frase (antes: el documento generico).
+  - La frase solo se construye si el subtema es `product_availability`, hay producto en contexto, el idioma es
+    es/en/fr, hay inventario y alguna talla tiene stock. En los demas casos, como hoy.
+  - Con frase: el bloque de F-05 (lista de tallas o alerta con cifras) se sustituye por una nota en ingles ("The size
+    availability ... is already shown ... Do NOT talk about stock, sizes or availability").
+  - Con el interruptor encendido, el bloque de alerta no entra en otros subtemas.
+  - `_customer_size_for_product()` se extrae sin cambios de `_build_availability_context_block`.
+  - Linea de log `context_stock_answer` (token fijo, para contarla en produccion).
+- Pruebas: `test_r40b_context_stock.py` (`7fc1c480`, 28): interruptor apagado identico; frase + texto; prompt sin
+  cifras y con la nota; talla pedida es/en/fr; talla habitual; LLM caido; agotado; sin datos; de/it; otros subtemas;
+  `customer_size_note`; helper extraido.
+
+**Medicion en el laboratorio** [V]:
+- Lista del paquete: 594 en verde (555 + 11 de R-40.1 + 28 de R-40b). `tests/unit` completo: 1381 en verde y los
+  mismos 40 fallos + 5 errores preexistentes que con el codigo de produccion (comparados por nombre).
+- Regresion del prompt de la KB (`regresion/`; 6 subtemas x 6 estados del producto x con/sin perfil de tallas x 5
+  idiomas x 3 preguntas = 1080 casos; system, user y respuesta):
+  - interruptor apagado frente a produccion: **1080/1080 identicos**;
+  - encendido: 726 identicos (agotado, sin datos, de/it, sin producto, sin alerta); 54 con frase (disponibilidad
+    es/en/fr con stock: frase delante, nota en lugar del bloque, documento y pregunta iguales); 300 sin el bloque de
+    alerta (otros subtemas con alerta: el resto del prompt identico). **Ninguna diferencia no prevista.**
+- Error del arnes, corregido antes de medir: el generador de la Fase B importaba `fase_a/generar_prompts_r40`, que
+  anade al `sys.path` el codigo de R-40 sin R-40b. Las 144 filas ON salieron sin frase. Se copio la funcion y se
+  anadio una comprobacion de la ruta del modulo.
+
+**Fase B (LLM real), paquete** en `...\r32_enrutado_26112026\r40b_fase_b_05122026\pkg` (hashes comprobados en el equipo):
+- `prompts_r40b.jsonl` (`cd48e994`): 12 productos del catalogo de prueba (disponible, quedan pocas, agotada, talla que
+  no existe, talla unica, calzado) x 4 preguntas ("¿Esta disponible en otras tallas?", "¿lo tienen en X?",
+  "¿quedan?", "¿que tallas tiene?") x es/en/fr = 144 casos, en dos condiciones: OFF (produccion hoy) y ON (R-40b).
+  Perfil F-02 de la clienta: M en vestidos.
+- Modelo de produccion de la KB: `openai/gpt-4.1-mini` (`KB_REFORMULATION_LLM_MODEL`), 300 tokens, temperatura 0.3.
+- `r40_fase_a2_llm.py`: el mismo script de A2 (`580bfd09`), con el mismo juez congelado.
+- `r40b_fase_b.ps1` (`055792dd`): 576 respuestas + ~864 llamadas del juez, ~0,6 USD.
+- Limitacion [H]: el documento de la KB es el espanol para los tres idiomas. En produccion, en/fr pueden recibir una
+  traduccion.
+- Puntuacion (`fase_b/puntuar_r40b.py`, deterministica, reglas de A/A2):
+  - criterio ON: (a) 0 afirmaciones falsas en las 2 repeticiones; (b) >= 90 % con el dato preguntado; (c) el texto
+    del LLM solo no dice nada falso ni contradice la frase; (d) 0 cifras y 0 presion;
+  - OFF se puntua igual como comparacion.
+  - Probado con 3 respuestas simuladas, con falsedades puestas a proposito: las detecta.
+
+### 7.65 R-40b: Fase B, resultado (05/12, ejecutada por Yasmani 01:48-01:55) [V]
+
+**Ejecucion**: 576 respuestas de `openai/gpt-4.1-mini` y 576 juicios, 0 errores, 0 JSON invalidos; coste 0,36 USD.
+Hashes `r40b_respuestas.jsonl` `218a4b46…` y `r40b_juez.jsonl` `053dd8cd…` (comprobados en el laboratorio). Juez
+congelado `0d6d93a8…`.
+
+| Por repeticion (144 respuestas) | OFF (produccion hoy) | ON (R-40b) |
+|---|---|---|
+| Afirmaciones de stock falsas | 56 y 55 (en 40 y 41 respuestas, ~28 %) | **1 y 1** (el mismo caso) |
+| Con el dato preguntado | 69,4 % y 70,8 % | 97,9 % y 97,9 % |
+| Cifras de unidades | 111 y 110 respuestas | 0 |
+| Presion de compra | 0 y 2 | 0 |
+
+- OFF: las falsas son sobre todo "quedan pocas" en tallas con 4-5 unidades (99): F-05 usa un umbral de 5 y la
+  politica [Y 02/12] uno de 3. Ademas: 6 "agotada" falsas y 5 "solo en ..." falsas (el bloque de alerta solo lista
+  las tallas con pocas unidades: 7.56).
+- ON, (b): las 3 respuestas sin el dato por repeticion son ABD-Q2 ("¿lo tienen en M?" sobre unos aros de talla
+  unica): la frase dice "esta disponible (quedan pocas)", que es correcto. Es una limitacion de la regla de
+  puntuacion (talla pedida M frente a talla unica), no de la respuesta.
+- **ON, (a): no cumple.** COL-Q2-es, en las dos repeticiones. La frase dice "la talla M esta agotada. Tallas
+  disponibles: L (quedan pocas)". Despues, el texto del LLM dice "El Maxi Vestido Colomba ... esta disponible en la
+  talla M segun se muestra".
+- **El texto del LLM no respeta la nota**: el juez ve hablar de stock al LLM en 144 de 144 respuestas.
+  - Una busqueda de expresiones en el texto del LLM: 136 de 288 respuestas sugieren que el producto o la talla
+    podria no estar disponible ("si la talla L no esta disponible, puedes activar la notificacion", "cuando vuelva a
+    estar disponible", "tiempos de reposicion de 1 a 2 semanas"), casi siempre con stock.
+  - 110 de 288 repiten "esta disponible" sin talla.
+  - Frases sobre el propio sistema: "availability is shown to you already".
+  - El juez marca 11 afirmaciones falsas solo en el texto del LLM (4 y 7). Una ("los aros no tienen tallas", x2) es
+    un error del juez; las demas son la contradiccion de COL y frases que dan por agotado lo que la frase da por
+    disponible.
+- Causa [H, coherente con A y A2]: el documento de la KB de disponibilidad trata casi solo de que hacer si no hay
+  stock (verificar, reposicion, notificaciones). El prompt del sistema obliga a responder "ONLY using the policy
+  document". Una nota de una linea no compite con eso: el LLM vuelve al documento.
+
+**Propuesta**: con frase, F-05 no llama al LLM y la respuesta es solo la frase del codigo (como la plantilla de
+agotado total).
+- Se elimina el riesgo de contradiccion y unos 1,3 s de latencia (p50 de gpt-4.1-mini en esta fase).
+- El documento completo sigue en la respuesta (`kb_document`; el handler lo incluye cuando contextualiza).
+- Se pierde el texto del LLM: la mencion de las notificaciones y de la reposicion.
+- Alternativas: reforzar la nota (A y A2 muestran que no basta) o pasarle la frase al LLM (sigue pudiendo
+  contradecirla).
+
+### 7.66 R-40b: solo la frase, sin LLM (05/12)
+
+**Decision [Y 05/12]**: "Vamos con la uno. Solo la frase, sin llamar al LLM".
+
+**Cambio en el laboratorio**:
+- `kb_contextualizer.py` (`7117139d`): si hay frase, `generate_contextual_answer` la devuelve sin llamar al nucleo.
+  Metrica de ruta `ROUTE_TEMPLATE`, como la plantilla de agotado; linea de log `context_stock_answer`.
+- El nucleo ya no recibe la frase. La nota al LLM (`_R40B_LLM_NOTE`) se elimina. Se mantiene la decision 2: con el
+  interruptor encendido, el bloque de alerta no entra en los demas subtemas.
+- La frase sale aunque no haya cliente de LLM disponible; antes, en ese caso se devolvia el documento generico.
+
+**Pruebas**: `test_r40b_context_stock.py` (`97f8369a`, 28):
+- sustituidas las de "frase + texto del LLM" y "nota en el prompt" por "solo la frase y ninguna llamada al LLM";
+- nueva "sin clientes de LLM";
+- nueva "metrica = plantilla".
+
+Resultados: lista del paquete 594 en verde; `tests/unit` 1381 en verde con los mismos fallos preexistentes.
+
+**Regresion del prompt (1080 casos)**:
+- apagado: 1080/1080 identicos a produccion;
+- encendido: 726 identicos, 54 con respuesta = solo la frase (sin llamada al LLM) y 300 sin el bloque de alerta;
+  ninguna diferencia no prevista.
+
+**Fase B sin repetir**: sin LLM no hay texto que juzgar. Las frases son las mismas que en la Fase B (`build_stock_sentence`
+no cambia). Alli, las unicas afirmaciones falsas de la condicion ON venian del texto del LLM (COL-Q2-es). Las frases
+dieron 0 falsas en 288 respuestas.
+
+### 7.67 R-40.1 + R-40b: paquete de despliegue (05/12)
+
+**Carpeta**: `...\r32_enrutado_26112026\r401b_despliegue_05122026\pkg`. Los 15 ficheros se comprobaron por hash en el
+equipo.
+
+**Punto de partida** [V 05/12]:
+- produccion `retail-recommender-00354-snc` (R-40);
+- repo `feature/visual_search` en `d6e952f`, sin push; solo el DCT con cambios.
+
+**Manifiesto** (`MANIFIESTO_r401b.txt`, con una columna de etapa):
+- A (R-40.1): `stock_sentence.py` (`db1f9483` -> `08e86d71`, la version de 7.63 reconstruida y comprobada: mismas 234
+  resoluciones, 54/54, 566 pruebas) y `test_r40_stock_answers.py` (`f56e80df` -> `fafc0e2e`).
+- B (R-40b): `stock_sentence.py` (-> `9ff0a8a1`), `stock_question.py` (-> `4a1d369a`), `kb_contextualizer.py`
+  (`90a2c065` -> `7117139d`), `test_r40b_context_stock.py` (nuevo, `97f8369a`) y `env-vars.yaml` (`15027ab1` ->
+  `5437ede5`: `CONTEXT_STOCK_SENTENCE_ENABLED: "true"`, 50 + 11 = 61 variables).
+- C: el DCT.
+
+**`r401b_1`**:
+- etapa A: copia, pruebas (566) y commit A; etapa B: copia, pruebas (594) y commit B; despues, commit C.
+- Si fallan las pruebas de A, restaura todo desde la copia de seguridad.
+- Si fallan las de B, deja el repo como tras el commit A, que es correcto por si solo.
+- Probado en el laboratorio con PowerShell 7 sobre un repo simulado (el codigo de produccion en un git local):
+  - camino correcto: 566 + 594 en verde y 3 commits;
+  - fallo provocado en la etapa B: queda el commit A, los 4 ficheros vuelven a los hashes de A, la prueba nueva se
+    borra y el DCT se conserva;
+  - fallo real en la etapa A (repo simulado incompleto): todo restaurado.
+- Error encontrado en esa prueba, corregido antes de entregar: en PowerShell todo lo que escribe una funcion forma
+  parte de su valor de retorno. Las funciones de copia y de pruebas devolvian sus mensajes junto con el resultado, y
+  la comprobacion habria dado por fallida una copia correcta. Ahora dejan el resultado en una variable de script.
+
+**Sondas** (`sondas_r401b.json`, 26 x 3 rondas + calentamiento, ~9 min):
+- las 17 de R-40 (sin la F1 informativa);
+- R-40.1: N4 "¿tienen el Emma en S?" y N5 "¿el maxi Colomba verde en L?";
+- R-40b por F-05 con el boton: F1-F5 (Emma es/en/fr, Colomba, Kika rojo);
+- G1 "¿de que material es?" (decision 2: sin cifras);
+- A1 Antonieta negro agotado (decision 4: la plantilla igual antes y despues).
+- Comprobado con PowerShell 7 contra un servicio simulado: 84 lineas por fase y el principio de la respuesta en las
+  sondas de R-40b.
+
+**`r401b_3_validar.ps1`** (probado con datos simulados):
+- servicio: revision, digest, 61/11 variables;
+- base de conocimiento es/en/fr;
+- R-40: frases y resolucion por sonda, antes | despues; frases de T1, M1, N4 y N5 antes -> despues;
+- R-40b: rutas; respuestas de una sola linea; cifras antes y despues; G1 sin cifras; A1 igual;
+- controles, cache y latencia (R-40 <= +400 ms; F-05, prevista a la baja);
+- ERROR;
+- logs: `product_stock_answer` y `context_stock_answer` buscados como palabra en la consulta, sin el `--limit` que en
+  R-40 dejo fuera 5 lineas; avisos de R-40b.
+
+**Vuelta atras**:
+- opcion 1: trafico a `00354-snc`; con el trafico fijado, el siguiente despliegue no recibe trafico solo;
+- opcion 2: `CONTEXT_STOCK_SENTENCE_ENABLED=false` (solo R-40b);
+- opcion 3: `PRODUCT_STOCK_ANSWERS_ENABLED=false` (R-40 entero; R-40.1 no tiene interruptor propio, es una correccion
+  de R-40).
+
 ## 8. Lecciones
 
 - **Un respaldo que pasa a principal necesita la evaluacion del principal**: GPT-4o-mini se eligio como respaldo
@@ -2983,3 +3277,19 @@ la ruta F-05 (1, informativa para R-40b), memoria en 2 turnos (1), par de cache 
   comprobaban lo que el codigo queria decir.
 - **Probar la prueba**: ejecutar la prueba nueva contra la version con el defecto (que falle) y contra la corregida
   (que pase) demuestra que la prueba vigila lo que dice vigilar.
+- **Una bateria hereda la forma de la regla que prueba**: los casos de "producto no mostrado" se escribieron con el
+  nombre junto a una categoria, que es justo lo que la regla sabia detectar. En produccion la clienta escribio "el midi
+  Emma negro" y "el Kika rosado". Al disenar casos negativos, variar tambien la estructura de la frase, no solo los
+  nombres.
+- **Verdadero no basta: tiene que ser sobre lo que se pregunto**: las 36 frases de produccion eran ciertas, pero 4
+  hablaban de otro producto. Un comprobador de veracidad no lo detecta; hace falta comprobar tambien que el sujeto de la
+  frase es el de la pregunta.
+- **Un arnes de pruebas puede probar otro codigo sin avisar**: un `import` de una utilidad de otra fase cambio el
+  `sys.path` y el generador uso el codigo de produccion en lugar del nuevo (0 frases en 144 casos). Lo detecto el
+  recuento de la salida, no un error. Comprobar en el propio arnes la ruta del modulo que se esta midiendo.
+- **El documento pesa mas que la nota**: si el prompt del sistema dice "responde solo con el documento" y el documento
+  habla de agotados y reposiciones, una nota de "no hables de stock" pierde. Antes de anadir una instruccion, mirar
+  que dice el resto del contexto que recibe el modelo.
+- **En PowerShell, lo que una funcion escribe es lo que devuelve**: una funcion que escribe "copiado y verificado" y
+  despues `return $null` devuelve el mensaje, no `$null`. Probar los scripts de despliegue en un repo simulado antes
+  de entregarlos encontro este fallo, que habria parado un despliegue correcto.
