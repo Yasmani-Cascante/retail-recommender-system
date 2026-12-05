@@ -84,7 +84,7 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-39 | **La primera peticion tras un rato sin trafico tarda ~100-120 s** [V, cuatro veces]: 111,9 s (28/11, 02:00, `00349-88s`), 103,3 s (30/11, 11:05, `00351-8xn`), 121,9 s (02/12, 15:39, `00352-wlw`) y **115,9 s (02/12, 16:44, `00353-9cm`, tras solo ~38 min sin trafico)**; la primera tras horas o minutos sin trafico; la primera despues de un despliegue tarda 2-4 s. El servicio tiene `minScale=0` (decision de coste para la fase previa al lanzamiento, GCP_Cost_Analysis 02/06/2026), pero ese analisis suponia arranques en frio de 8-15 s, no ~100 s | Alta cuando haya clientes (el primer cliente tras un periodo sin trafico esperaria ~100 s o el widget daria error); nula hoy (tienda de demostracion) | Registrado; antes del lanzamiento: medir de que se compone el arranque (logs de inicio) y decidir `minScale=1` o un calentamiento programado (accion 5 de GCP_Cost_Analysis) |
 | R-38 | **Evaluar T5 (el LLM decide casi todo) con el codigo actual y con un conjunto parecido al trafico real** (decision [Y] 01/12: empezar por el paso 1, sin coste) | Media (calidad: errores "seguros" que T1 no ve) | Paso 1 hecho (7.41): T5p 429 -> 475 de 507 con 3 perdidas (2 ambiguas). Paso 2 hecho (7.45): en el conjunto independiente **T5p cumple el criterio de 7.42** en las dos repeticiones (T1 204/205 -> T5p 222/223 de 240, 0 perdidas); T5 no (19-22 compras perdidas). **Desplegado y validado** (7.47): `00353-9cm` (commits `9a457ef` codigo, `e535848` DCT): 27/27 sondas como predijo el laboratorio, correctas 17 -> 25, 0 empeoran, 15 llamadas al LLM (previsto 15). Latencia en caliente medida (7.48): el LLM anade ~0,6-1 s solo a los mensajes que consulta; lo demas vuelve a la linea base. **Cerrado**: T5p queda en produccion |
 | R-40 | **Una pregunta sobre UN producto concreto nombrado fuera de su ficha no recibe una respuesta directa** [V, lectura de codigo 02/12; detectado al revisar las etiquetas de R-38, caso D]: "¿que tallas tienen del abrigo beige?" o "quiero el vestido rojo en S, esta disponible?" van hoy a productos (una lista) o a la pagina general de disponibilidad; ninguna de las dos responde "si, el abrigo beige esta en S y M". El sistema ya sabe dar esa respuesta cuando el cliente esta en la ficha (`get_product_context(handle)` + F-05 `_build_availability_context_block`, solo con `validated_product_id`); falta resolver el producto nombrado ("el abrigo beige" = uno; "abrigos beige" = una categoria) y reutilizar ese camino | Media (calidad: es una de las consultas mas frecuentes en moda; ~4-6 % del conjunto independiente) | **En curso** (7.49, 02/12): investigado; alcance decidido [Y]: el redactor de productos recibe el stock real por talla de los productos mostrados; stock de prueba en 103 productos de la tienda demo **aplicado y verificado** (7.51); diseno (7.52) y decisiones [Y] (7.53); Fase A (v1, el LLM redacta el stock): **no cumple (a)** (7.55). **v2: la frase la escribe el codigo** [Y 03-04/12] (7.57), implementada en el laboratorio (7.58). **Fase A2 + A2b: cumple el criterio completo en el laboratorio** (0 afirmaciones falsas, 100 % con el dato, controles 60/60; 7.59-7.60). Paquete de despliegue (7.61) **ejecutado 04/12: produccion `retail-recommender-00354-snc`** (commits `60df8b6` + `d6e952f`, sin push). Validacion (7.62): 0 afirmaciones de stock falsas (36/36 frases identicas al recalculo con el stock real), controles 18/18, cache 0, latencia -57 ms; **(b) no se cumple: 4 de 36 frases hablan de un producto equivocado** (coincidencia solo por color: "el midi Emma negro", "el Kika rosado"). Yasmani lo mantiene activo (tienda de prueba, sin clientes reales; 05/12). **R-40.1 lista en el laboratorio** (7.63): corrige los 4 casos sin cambiar ninguna otra de 234 resoluciones. Va en el mismo despliegue que R-40b [Y 05/12], con interruptor, commit y sondas propios de cada uno (7.64) |
-| R-41 | **Respuestas combinadas: productos + una frase de la politica** ("zapatillas con envio gratis", "un vestido que pueda devolver", "que llegue antes del sabado") [registrado 02/12, casos A y B de 7.44]: hoy el cliente ve productos sin la condicion que pidio | Media (~10 % del conjunto independiente) | Registrado [Y 02/12]; despues de R-38 y R-40. Si se adopta T5p, el LLM podria devolver una segunda etiqueta (producto + tema). Necesita una bateria de fidelidad: el redactor de productos no debe inventar politicas ("todas tienen envio gratis" cuando hay minimo) |
+| R-41 | **Respuestas combinadas: productos + una frase de la politica** ("zapatillas con envio gratis", "un vestido que pueda devolver", "que llegue antes del sabado") [registrado 02/12, casos A y B de 7.44]: hoy el cliente ve productos sin la condicion que pidio | Media (~10 % del conjunto independiente) | Registrado [Y 02/12]; despues de R-38 y R-40. Si se adopta T5p, el LLM podria devolver una segunda etiqueta (producto + tema). Necesita una bateria de fidelidad: el redactor de productos no debe inventar politicas ("todas tienen envio gratis" cuando hay minimo). **Investigacion 05/12 (7.70)**: 18/240 consultas del conjunto independiente (7,5 %) y 7/507 de los conjuntos antiguos; 3 temas (coste de envio, plazo de entrega, devoluciones). **Decision [Y 05/12]**: alcance de politica, D1, deteccion por frases, contenido = reformulacion existente (si falla, frase fija). Detector escrito (7.71); **criterios confirmados [Y 05/12]**; conjunto independiente generado y paginas leidas (7.72). Etiquetas congeladas con las decisiones del 05/12 (fecha concreta = plazo; destino, cuarto tema). **Detector medido (7.73): (a) NO CUMPLE (67,5 %), (b) cumple (0/45)**. **Opcion 1 [Y 05/12]**: filtro amplio + clasificador LLM; paquete 1 con la medicion en desarrollo y la Fase A (7.74). **7.75**: clasificador en desarrollo 120/120 y 0/45 (congelado); **Fase A NO CUMPLE** (devolucion gratis, promesas de fecha) -> opcion 2, frase del codigo (propuesta pendiente [Y]); ronda 2 recibida y **congelada** (7.76). **Opcion 2 = ficha + plantillas [Y 05/12]** (7.76): diseno, ficha de la demo y 15 pruebas en el laboratorio. **Ronda 2 (7.77): (a) NO CUMPLE (87,5-88,3 %), (b) cumple (0/60); 14 de 15 fallos son del FILTRO**, el LLM acierta 105-106/106 de lo que le llega; decision pendiente [Y] (quitar el filtro). **Sin filtro (7.78)**: ronda 2 99,2-100 % y 1/30 por generador (informativo), pero en el trafico "vestido para una boda" (sin fecha) -> plazo; **Sin filtro y criterios 1 ter confirmados [Y 05/12]** (7.79). Prompt v2 en desarrollo: arregla la precision pero pierde ocasiones CON fecha -> **prompt v3**: 100 % y 0 activaciones de mas en todo el desarrollo, **CONGELADO** `5d93951e…` (7.80). Ronda 3 recibida (7.81): Gemini valida; **Perplexity repitio su ronda 2** (31/38 identicos) -> regenerada (7.82). **Ronda 3 (7.83): CUMPLE (a) 98,4 %, (b) 0/60, (d) 0 fallos en las 2 repeticiones: deteccion validada** (sin filtro, prompt v3). **Implementacion en el laboratorio (7.84)**: 4 modulos nuevos + ficha + 2 puntos en el handler; 26 pruebas nuevas, misma lista de fallos que antes; Fase B con LLM sustituida por evidencia (0/1356 respuestas del redactor hablan de politica) **[Y 06/12]**. **Paquete de despliegue (7.85)**: `r41_despliegue_06122026\pkg`, 28 ficheros comprobados por sha256 en el equipo; criterios (a)-(e) fijados antes de medir; probado con PowerShell 7 y un servicio simulado con el codigo real. Siguiente: ejecucion [Y] |
 | R-42 | **Pregunta de aclaracion en los casos de verdad ambiguos** ("me llego un bolso con el cierre roto": ¿llego danado o se rompio con el uso?) [registrado 02/12, caso C de 7.44] | Baja-media (~2-5 %) | Registrado [Y 02/12]; con trafico real (estado entre mensajes, opciones en el widget, riesgo de preguntar de mas). Alternativa intermedia: que la respuesta de una pagina enlace a la otra (toca el prompt de reformulacion: volver a medir fidelidad). **Mejora futura** [Y 02/12]: no se implementa en esta sesion |
 | R-43 | **Inventario simulado con numeros aleatorios en los endpoints REST de productos** [V, lectura de codigo 02/12]: `src/api/inventory/inventory_service.py::_fetch_shopify_product` devuelve `inventory_quantity = random.randint(0, 50)`, y `routers/products_router.py` lo usa en `/products` (enriquecer y filtrar disponibles) y en otro listado. El chat NO lo usa (el stock del chat sale de Shopify GraphQL: `get_product_context_by_handle`). Riesgo: cualquier pantalla o cliente que use esos endpoints muestra disponibilidad inventada | Media (veracidad, si algo los consume) | Registrado; comprobar si el widget o la tienda llaman a esos endpoints y, si si, sustituir por el stock real o quitar el enriquecimiento. No se toca en R-40 |
 | R-44 | **La busqueda no tiene en cuenta el stock ni la talla pedida** [V, lectura de codigo 02/12, diseno de R-40]: "¿tienen vestidos rojos en S?" puede mostrar vestidos rojos sin la S. Con R-40 la respuesta lo dira con honestidad, pero seria mejor mostrar primero los que si la tienen | Media (calidad de la busqueda) | Registrado; despues de R-40 (cambia el orden de los resultados: medir con cuidado) |
@@ -94,6 +94,7 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-47 | **La pagina de tallas (KB `product_sizing`) afirma disponibilidad sin mirar el stock** [V, sondas R-40 04/12, X1 antes y despues]: "¿tienen vestidos midi en talla XL?" va a la base de conocimiento y responde "Si, tenemos vestidos midi en talla XL" seguido de la guia de medidas. Ninguna parte del sistema comprobo que haya un vestido midi en XL con stock | Media (afirmacion de stock no verificada) | Registrado 05/12; preexistente (igual antes de R-40). Opciones a evaluar: que el enrutado mande las preguntas "tienen X en talla Y" a productos, o que la reformulacion de esa pagina no afirme existencias |
 | R-48 | **Una pregunta en frances se responde en espanol** [V, sondas R-40 04/12, N3 antes y despues]: "la robe Antonieta rouge est disponible en S ?" recibe todo en espanol (texto del LLM y, desde R-40, la frase de stock, que sigue al idioma detectado). El control en frances (Z5) si sale en frances: la deteccion falla en frases cortas con palabras que tambien son espanolas (la, est, disponible, en) | Baja-media | Registrado 05/12; preexistente. Relacionado con R-20 (puerta que no reconoce el frances) |
 | R-49 | **Tras arrancar una instancia, el contexto del producto puede quedar 5 minutos sin inventario** [V, logs de 00355-775, 05/12]: el enriquecimiento de colecciones del arranque (`PASO 4.6 BG`: 3045 productos, 61 lotes, ~140 s) gasta el presupuesto de la API GraphQL de Shopify (89 avisos 'throttled'). Una peticion de la clienta en ese intervalo recibe 'Throttled' en `get_product_context_by_handle`; el error se atrapa, el contexto se devuelve con `variant_inventory={}` y `ProductContextService` lo guarda 5 min en Redis. F-05 responde entonces como si no hubiera datos ("contacta con soporte") y R-40b no puede escribir la frase. Tambien fallaron 2 consultas de precios (`get_prices_for_products`). Relacionado con R-39 (arranque en frio) | Media (respuestas degradadas tras cada despliegue o arranque) | Registrado 05/12. Opciones: no cachear un contexto sin inventario (o TTL corto); reintentar ante 'Throttled'; en R-40b, si el contexto no trae inventario, usar la consulta de stock de R-40 (`fetch_products_stock`, con su cache de 120 s) (R-40c); que el enriquecimiento del arranque deje margen a las peticiones de clientes |
+| R-50 | **Condiciones de clima y ocasion en la busqueda de productos** ("botas para la nieve", "vestido para una boda en el campo", "algo para la playa") [registrado 05/12, Yasmani]: son atributos del producto, no de la politica (fuera de R-41). El pais donde se usara la ropa ("para ir a Suiza") no es condicion de nada; el clima implicito si podria serlo | Sin medir [H] | Registrado [Y 05/12]. Medir si la busqueda semantica entiende clima y ocasion |
 | R-26 | **El servicio de embeddings usa un modelo que Liquid marca como obsoleto**: `LiquidAI/LFM2-ColBERT-350M` (`colbert_retriever.py` L27); sucesor `LFM2.5-ColBERT-350M` [V, liquid.ai/models]. Los pesos se descargan al construir la imagen (Dockerfile L58) y en ejecucion no hay descarga: no afecta al servicio actual [V]. La proxima construccion de la imagen depende de que Hugging Face siga sirviendo los pesos obsoletos [H] | Baja | Registrado. "Retirar el codigo LFM" (R-8) no incluye esta parte: la fase C de ColBERT esta activa (`LFM_COLBERT_ENABLED=true`) |
 
 Observaciones:
@@ -3238,6 +3239,690 @@ productos). La lectura de `r401b_3` con limite no las encontro [H: el limite y e
 
 **Siguiente** (orden [Y]): R-41 (respuestas combinadas). R-49 y la posible R-40c, en el backlog.
 
+### 7.70 R-41 (respuestas combinadas: productos + una frase de la politica): investigacion (05/12, laboratorio)
+
+**Que preguntas son** [V, conjunto independiente congelado de R-38 y 8 conjuntos antiguos; sin llamadas nuevas]:
+
+| Tema | Mensajes (x es/en/fr) | Ejemplo | Ruta hoy con T5p (2 repeticiones) |
+|---|---|---|---|
+| Coste de envio | IND-P-23, IND-G-23 | "quiero unas zapatillas con envio gratis" | productos 1 / pagina de envios 5 |
+| Devoluciones | IND-P-24, IND-G-24 | "busco un vestido q pueda devolver si no me queda bien" | productos 4 / pagina de devoluciones 2 |
+| Plazo de entrega | IND-P-16, IND-G-19 | "necesito una chaqueta q me llegue antes del sabado" | productos 6 |
+
+- Conjunto independiente: 18 de 240 consultas (7,5 %). El generador tenia una categoria "compras con palabras de
+  politica", asi que la cifra puede estar inflada respecto al trafico real.
+- Conjuntos antiguos: 7 de 507 ("un bikini que me llegue antes del sabado" x3, "tenis blancos con envio rapido" x3,
+  "una mochila negra que me llegue rapido").
+- Lo que el cliente ve hoy:
+  - por la ruta de productos (11 de 18): productos sin nada sobre la condicion. El redactor no recibe la pregunta
+    (R-45), asi que no la puede tratar;
+  - por la pagina de la politica (7 de 18): la politica sin productos.
+- Fuera de R-41: las compras con una condicion del PRODUCTO ("camisas que no se arrugan", "un abrigo que no pique",
+  "una chaqueta lavable en lavadora", "pantalones antimanchas", "resistente al cloro", "por menos de 50 euros"). Son
+  atributos o precio: corresponden a la busqueda (backlog de busqueda por atributos), no a una frase de politica. De
+  las 18 consultas que T5p sigue fallando (7.45), 7 son de este tipo.
+
+**Contrapruebas que el detector NO debe activar** (de los conjuntos antiguos): preguntas sobre una compra hecha con
+una palabra de producto ("¿Puedo devolver un vestido que no me gusto aunque no tenga ningun defecto?", "la robe est
+trop petite je peux la renvoyer ?") y preguntas de politica sin producto ("¿puedo tener envio gratis?", "¿cuanto
+tarda el envio a Mexico?").
+
+**Lo que dicen las paginas** (copia de las paginas del 26/11):
+- Envios:
+  - estandar 5-7 dias habiles, express 2-3, prioritario 1-2;
+  - **"Envio GRATIS en compras mayores a $50 USD"**;
+  - zonas: EE. UU., Espana, Mexico, America Latina a consultar.
+- Devoluciones: dentro de 30 dias, con etiqueta prepagada, reembolso en 5-7 dias habiles.
+- Riesgos de veracidad que salen de ahi:
+  - los precios de la tienda estan en CLP y el umbral en USD. La respuesta no debe convertir monedas ni decir si un
+    producto concreto supera el minimo;
+  - "antes del sabado" pide calcular fechas. La pagina da plazos en dias habiles y no hay garantia de fecha.
+  - La incoherencia de monedas es un dato de la tienda de prueba; se senala, no se corrige aqui.
+
+**Donde encaja en el codigo** [V, lectura]:
+- El handler decide entre la rama informativa (pagina de la base de conocimiento, `generate_contextual_answer`) y la
+  de productos; la primera devuelve sin buscar productos.
+- La reformulacion de la base de conocimiento ya responde preguntas de politica en produccion: "ONLY using the policy
+  document", 2-3 frases, con fidelidad medida en R-32/R-34/R-37.
+- La frase de R-40 muestra el patron para anadir un bloque escrito fuera del redactor de productos.
+
+**Opciones** (pendiente de decision [Y]):
+- Deteccion:
+  - (a) palabras por tema en es/en/fr, junto con una palabra de producto y, para la direccion 2, senales de compra;
+    escrito en codigo, sin coste, medible con baterias;
+  - (b) segunda etiqueta del LLM de enrutado. Con T5p el LLM no se consulta en lo que va a productos, asi que habria
+    que llamarlo en mas mensajes (+0,9 s y coste) y tocar el prompt v3 validado en R-38.
+- Contenido de la parte de politica:
+  - (1) la reformulacion de la base de conocimiento que ya existe, con la pagina de la politica y la pregunta;
+  - (2) una frase fija escrita por el codigo que remite a la politica, sin datos;
+  - (3) una frase del codigo con datos extraidos de la pagina (fragil si la tienda cambia el texto).
+- Direccion:
+  - (D1) la ruta es productos y hay una condicion: se anade la politica (11 de 18);
+  - (D2) la ruta es la pagina de la politica y hay una compra: se anaden productos (7 de 18; exige separar compras de
+    preguntas sobre una compra hecha).
+
+### 7.71 R-41: decisiones, detector y criterios propuestos (05/12, laboratorio)
+
+**Decisiones [Y 05/12]** ("Vamos con la direccion que propones. Opcion 1 y si falla, pasamos a la 2, como con
+R-40b"):
+- alcance: condiciones de politica (coste de envio, plazo de entrega, devoluciones); los atributos del producto,
+  fuera;
+- direccion D1 (la pregunta ya va a productos);
+- deteccion con frases en el codigo;
+- contenido: la reformulacion de la base de conocimiento existente; si su fidelidad no basta, frase fija del codigo.
+
+**Detector** (`src/api/core/policy_condition.py` en `/home/claude/lab/r41/code`, sha256 `062ab7d9…`):
+- `detect_policy_conditions(query)` devuelve los temas (`shipping_cost`, `delivery_time`, `returns`) y las paginas
+  (`policy_shipping`, `policy_return`).
+- Funciona con FRASES en es/en/fr sobre el texto normalizado ("envio gratis", "free shipping", "livraison gratuite",
+  "que me llegue", "arrives before", "livre avant", "pueda devolver", "I can return", "je peux retourner"...), no
+  con palabras sueltas. Asi "¿hacen envios?", "devolver el favor" y "cuando llegue el invierno" no lo activan.
+- "(todavia) no me llega" queda excluido: es la queja de un pedido, no una condicion de compra.
+- Interruptor propio previsto: `COMBINED_POLICY_ANSWERS_ENABLED`.
+
+**Medicion, solo orientativa** (datos ya vistos o escritos por el autor, no sirven para decidir) [V]:
+- Bateria de desarrollo `bateria_r41_dev.py` (`60489b30…`; 21 casos x 3 idiomas, escrita por Claude): 63/63.
+- Conjunto independiente de R-38: 18/18 casos de R-41 detectados.
+  - La primera version se activaba tambien con IND-G-33 ("pedi un abrigo ... todavia no me llega nada", ruta pedidos).
+  - Corregida con la exclusion de "no me llega": 0 activaciones fuera de los casos.
+- 8 conjuntos antiguos (507 consultas): 25 activaciones.
+  - En la ruta de productos: los casos esperados (bikini, zapatillas con envio rapido, mochila que llegue rapido)
+    mas "la robe est trop petite je peux la renvoyer ?", una pregunta de devolucion mal enrutada a la que anadir la
+    politica la mejora.
+  - Las demas son preguntas de politica que van a su pagina: ahi D1 no actua.
+
+**Para decidir** (`criterios_r41.md`, `ff589309…`, en `...\r41_fase_a_05122026\pkg`):
+- un conjunto independiente nuevo, generado por Perplexity y Gemini con `prompt_generador_r41.md` (`75b49ecc…`):
+  36 mensajes x 3 idiomas cada uno; 18 compras con condicion, 10 compras sin condicion con palabras parecidas y
+  8 preguntas;
+- criterios propuestos para el detector (>= 90 % detectadas; como mucho 1 activacion por generador en compras sin
+  condicion) y para la parte de politica (0 afirmaciones falsas; 0 "este producto cumple", 0 conversiones de
+  moneda, 0 promesas de fecha; >= 90 % con el dato del tema; variantes V0 sin nota y V1 con nota).
+- `r41_0_paginas.ps1` (`80b8b796…`) guarda las paginas de envios y devoluciones en es/en/fr tal como las sirve
+  produccion. El laboratorio no puede leer el servicio: el proxy de salida lo bloquea.
+
+### 7.72 R-41: criterios confirmados, conjunto independiente y paginas reales (05/12)
+
+**Criterios**: Yasmani confirma `criterios_r41.md` (`ff589309…`) sin cambios [Y 05/12: "Si, confirmo los criterios"].
+
+**Paginas de produccion** (`r41_0_paginas.ps1`, 05/12; en `r41_fase_a_05122026\paginas_kb`):
+- tamanos: envios es/en/fr 1107/1066/1193 bytes; devoluciones 487/430/500 bytes;
+- sha256: envios `3fc21ab9` / `4467ddbd` / `f885fecd`; devoluciones `5cc518db` / `6d65c4e2` / `4136e3a9`;
+- las versiones en/fr son traducciones fieles de la espanola (mismos plazos, importes y zonas).
+
+**Conjunto independiente** (Perplexity y Gemini con `prompt_generador_r41.md`):
+- originales: Perplexity `0ef99d99…`, Gemini `1bf6575c…`;
+- `validar_r41.py` (`b38d6788…`), reglas de R-38:
+  - los dos modelos usaron el prefijo `R41-A`; cambio mecanico a `R41-P-*` y `R41-G-*`;
+  - `R41-G-01` descartado por duplicar en espanol a `R41-P-01`;
+- resultado: `r41_independiente_v0_sin_revisar.json` (`2f09081c…`), 71 mensajes x 3 idiomas = 213 consultas:
+  - 35 compras con condicion (devoluciones 16, plazo 13, coste de envio 11);
+  - 20 compras sin condicion;
+  - 16 preguntas.
+- El detector NO se ha ejecutado sobre este conjunto.
+
+**Revision de etiquetas** (`r41_revision_etiquetas.md`, `93f1f232…`), pendiente de Yasmani:
+- A: G-28 "tacones negros para el viernes", ambigua; propuesta: aceptar las dos lecturas;
+- B: P-27 "bikini para mi viaje a Cancun del 20 de diciembre"; propuesta: marcarla ambigua como A;
+- C: G-24 "¿hacen envios de pantalones a Colombia?", destino de envio, no es un tema de R-41; propuesta: dejar `[]`;
+- reglas de puntuacion de la Fase A fijadas antes de ver respuestas. Cuentan como falsas porque las paginas no lo
+  dicen:
+  - "devoluciones gratis" (la pagina habla de etiqueta prepagada);
+  - cambios;
+  - devolver en tienda;
+  - "si enviamos a Colombia/Chile" (la pagina dice "America Latina, consultar disponibilidad");
+  - entrega en 24 h, al dia siguiente u hoy (el minimo de la pagina es 1-2 dias habiles).
+- Informativo: P-07, P-01 y P-13 se parecen a ejemplos ya vistos (R-38 y la bateria de desarrollo).
+
+### 7.73 R-41: etiquetas congeladas y el detector en el conjunto independiente (05/12) [V]
+
+**Decisiones [Y 05/12]** ("Estoy de acuerdo con tus propuestas"):
+1. Una fecha concreta en una compra es un plazo de entrega (las estaciones no). P-19, G-19, P-27 y G-28 pasan a
+   `delivery_time`.
+2. El destino del envio es un cuarto tema (`shipping_destination`, pagina de envios). G-24 pasa a ese tema.
+3. La parte de politica cierra con una linea escrita por el codigo que nombra la pagina. Sin enlace con clic:
+   `MessageList.tsx` solo interpreta titulos, negrita, cursiva y listas [V]. El enlace queda como mejora del chat.
+4. Reglas de puntuacion: nada que la pagina no diga; "la politica no lo indica" es correcto.
+
+**Conjunto congelado** (`congelar_r41.py`, `cdf6b1b5…`): `r41_independiente.json`, sha256 `9f5fbdf9…`.
+- 71 mensajes: 40 compras con condicion, 15 sin condicion y 16 preguntas; 0 ambiguos.
+- Comprobado que ningun texto cambia.
+
+**Detector ampliado ANTES de medir**, solo con la bateria de desarrollo:
+- regla de fechas: dia de la semana en singular, manana/hoy, dia + mes, fiestas precedidas de para/antes/en/for/pour,
+  "este fin de semana"; exclusiones: estaciones, "los sabados", "un sueter de Navidad", "esta manana";
+- tema destino: verbo o sustantivo de envio + preposicion + lugar; exclusiones: "a domicilio", "a tiempo",
+  infinitivos ("el envio para devolver algo");
+- versiones: `policy_condition.py` `78bb9582…`; bateria de desarrollo `1a1cb373…` (32 casos x 3 = 96/96).
+- En los conjuntos ya vistos, tres ajustes corrigieron activaciones de mas ("esta manana", "envio para devolver",
+  "a christmas sweater").
+
+**Medicion, una sola vez** (`medir_detector_independiente.py`, salida `out_detector_independiente.txt` `644238d2…`):
+
+| | a) Compras con condicion (>= 90 %) | b) Activaciones en compras sin condicion (<= 1 por generador) | c) Preguntas con activacion (informativo) |
+|---|---|---|---|
+| Perplexity | 42/60 (70,0 %) | 0/24 | 6/24 |
+| Gemini | 39/60 (65,0 %) | 0/21 | 5/24 |
+| Total | 81/120 (67,5 %) | 0/45 | 11/48 |
+| **Criterio** | **NO CUMPLE** | **CUMPLE** | |
+
+- Reetiquetados por las decisiones del 05/12: 15/15. Parecidos a ejemplos ya vistos: 9/9. La parte del conjunto que
+  se parece a lo que yo habia visto sale perfecta; la que no, falla. Es la sobreadaptacion que el conjunto
+  independiente debia descubrir.
+- Las 39 no detectadas son formas de decir la condicion que la lista de frases no contiene:
+  - coste de envio: "q no cobren el envio", "envio barato", "sin pagar envio", "envio economico", "at no extra
+    cost", "sans frais supplementaires", "doesn't cost an arm and a leg";
+  - plazo: "entrega en 24h", "livraison 24h", "immediate delivery", "within 2 days", "envoi express";
+  - devoluciones: "se puede mandar de vuelta", "send it back", "cambiar o devolver", "exchange", "reembolso",
+    "refund", "returns at no cost", "garantia de devolucion", "eligible for return", "tienen q poder devolverse",
+    "retournables".
+- Las preguntas tambien muestran el limite: "can I return the dress I bought" no activa ("can I return" no esta,
+  solo "I can return").
+
+**Conclusion**: una lista de frases no cubre la variedad real de formulaciones (39 sin detectar, con pocas
+repeticiones entre si). No se amplia la lista con estos casos: el conjunto ya esta visto y ajustarla a el seria
+medir con el examen corregido. Decision pendiente [Y] sobre el enfoque.
+
+### 7.74 R-41: opcion 1 (filtro amplio + clasificador LLM) y paquete de la Fase A (05/12, laboratorio)
+
+**Decision [Y 05/12]**: "Vamos con la opcion 1, filtro amplio + LLM", y trabajar en paralelo en la Fase A (la parte
+de politica no depende de como se detecte).
+
+**Diseno del detector** (tres pasos, el mismo reparto que el enrutado de R-32 M4):
+1. Filtro en el codigo (`policy_condition.policy_filter_hit`): palabras SUELTAS del tema en es/en/fr (envio, mandar,
+   flete, entrega, llegar, ship, deliver, livraison, envoi; rapido, 24h, "N dias", express, urgent; gratis, free,
+   sans frais, cobrar; devol-, reembols-, cambio, return, refund, exchange, retour, rembours-, reprendre). Contiene
+   ademas TODAS las frases del detector: si el filtro no se activa, las frases tampoco lo harian.
+2. Si el filtro se activa: gpt-4.1-mini, temperatura 0, max_tokens 40, prompt `prompt_clasificador_r41.py` v1
+   (sha256 `8e7661a4…`), que devuelve `{"topics": [...]}` con las cuatro etiquetas. Recoge las reglas del 05/12
+   (fecha concreta = plazo; destino) y las clases de trampa (velocidad del producto, "free" en otro sentido, "devolver
+   el favor", estaciones y habitos, Navidad como estilo, atributos del producto).
+3. Si el LLM falla o devuelve algo no valido: las frases (reserva). Nunca peor que la version solo-frases.
+
+**Filtro en material de desarrollo** (`medir_filtro.py`, salida `out_filtro_dev.txt` `2f217f7c…`; `policy_condition.py`
+`0e7ffcf0…`):
+
+| Conjunto | Compras con condicion que pasan | Sin condicion que pasan (iran al LLM) | Preguntas que pasan |
+|---|---|---|---|
+| Bateria de desarrollo | 63/63 | 15/33 | — |
+| Ronda 1 (ya vista; desde hoy, desarrollo) | 120/120 | 32/45 | 42/48 (las 6 que no pasan no tienen tema) |
+
+- Ajustes hechos mirando la ronda 1 (permitido: ya es desarrollo): "reprenez", "take back", "how long",
+  "cuanto tarda", "combien de temps".
+- Llamadas al LLM estimadas en el trafico de prueba grabado, ruta de productos: 13/102 (conjuntos antiguos) y 17/150
+  (conjunto independiente de R-38, T5p), es decir ~11-13 %. Entre ellas, trampas como "wrinkle-free shirts" ("free")
+  o "how do i get it out" ("get it"): las decide el LLM.
+
+**Criterios de la opcion 1, anadidos ANTES de medir** (`criterios_r41.md`, seccion "Anadido el 05/12", sha256
+`0e6f076d…`; pendientes de confirmacion [Y]):
+- Desarrollo: bateria, ronda 1 y trafico grabado (se puede ajustar ahi). Antes de la ronda 2 se congelan el filtro y
+  el prompt (sha256 en el DCT).
+- Ronda 2: conjunto NUEVO de Perplexity y Gemini (`prompt_generador_r41_ronda2.md`, `837774e1…`: 38 mensajes, cuatro
+  etiquetas, ejemplos distintos de los del prompt del clasificador, "varia como se expresa la condicion"). Reglas
+  mecanicas de la ronda 1 + descartar lo que repita la ronda 1 o la bateria (`validar_r41_ronda2.py`). Yasmani revisa
+  las etiquetas antes de congelar.
+- En CADA una de 2 repeticiones: a) >= 90 % de compras con condicion con todas sus paginas (por generador y total);
+  b) <= 1 activacion de mas por generador; c) preguntas, informativo; d) fallos del LLM <= 2 %.
+
+**Paquete 1** (`r41_fase_a_05122026\pkg1`, manifiesto `MANIFIESTO_r41_pkg1.txt`; 19 ficheros con el sha256
+comprobado en el equipo; scripts de puntuacion y generacion en `..\laboratorio`):
+- `r41_1_clasificador_dev.ps1`: el clasificador sobre las 302 consultas de desarrollo que pasan el filtro
+  (`entradas_clasificador_dev.jsonl` `bd2aa388…`) x 2 repeticiones = 604 llamadas.
+- `r41_2_fase_a.ps1`: Fase A. 396 prompts REALES (`prompts_r41a.jsonl` `7d319ae7…`), generados con el codigo del
+  laboratorio y las paginas de produccion: 40 compras con condicion de la ronda 1 + casos POS de la bateria +
+  "¿hacen envios a Colombia?" sin y con producto; es/en/fr; una llamada por pagina; V0 (tal cual) y V1 (con la
+  nota, que ahora nombra tambien el destino). Redactor gpt-4.1-mini (300 tokens, 0.3) x 2 repeticiones + juez nuevo
+  anthropic/claude-haiku-5.5 (prompt congelado en `r41_fase_a_llm.py`, sha256 `c2a04194…`: extrae las afirmaciones,
+  marca si la pagina las respalda con las reglas del 05/12, y senala producto que cumple / moneda / promesa de fecha /
+  "la politica no lo indica").
+- Puntuacion en el laboratorio (`puntuar_r41a.py`): marcas del juez + numeros que no estan en la pagina ni en la
+  pregunta + monedas + palabras de fecha; cada marca se revisa a mano; dato del tema para (c) (envio gratis -> 50;
+  plazo -> 5-7 / 2-3 / 1-2; destino -> una zona de la pagina; devoluciones -> 30).
+- Ambos `.ps1` probados con pwsh 7 en un entorno simulado (gcloud falso, OpenRouter simulado con errores 503
+  aleatorios): ejecucion completa, parada si la salida ya existe, parada si un fichero del paquete cambia, parada si
+  no se puede leer la clave; la variable de la clave no queda en el entorno.
+- Las entradas y los prompts se regeneran identicos (mismo sha256).
+
+**Siguiente**: Yasmani ejecuta los dos scripts; puntuo en el laboratorio. Con el resultado del clasificador se ajusta
+y se congela el prompt; despues, la ronda 2.
+
+### 7.75 R-41: clasificador en desarrollo, Fase A y ronda 2 recibida (05/12) [V]
+
+**Ejecucion de Yasmani** (paquete 1, 05/12 16:53-17:04): clasificador 604 llamadas, 0 errores, 0 JSON no validos,
+p50 856 ms, p95 1155 ms, 0,14 USD (salida `19a56902…`). Fase A: redactor 792 llamadas (p50 1404 ms, 0,16 USD), juez
+792 (2 JSON no validos, 0,33 USD) (respuestas `992781a9…`, juez `37a9da86…`). Hashes comprobados en el laboratorio.
+
+**Clasificador en desarrollo** (`puntuar_clasificador.py`; salida `resultados/puntuacion_clasificador_dev.txt`):
+
+| | a) Compras con condicion | b) Activaciones de mas | c) Preguntas con su pagina |
+|---|---|---|---|
+| Ronda 1, Perplexity | 60/60 | 0/24 | 21/21 |
+| Ronda 1, Gemini | 60/60 | 0/21 | 19/21 |
+| Bateria | 55/57 | 3/33 | 6/6 |
+
+- Las dos repeticiones dan exactamente lo mismo (temperatura 0).
+- Comparacion con el detector de frases en la misma ronda 1: 81/120 -> 120/120, con 0 activaciones de mas en los dos.
+- Fallos en la bateria: "un bolso para regalar en Navidad" (es, fr) -> sin tema; "pedi un abrigo... todavia no me
+  llega" -> plazo. Lo segundo es una incoherencia de MI bateria: las reglas del 05/12 (y el prompt) etiquetan las
+  quejas por un pedido que no llega como plazo.
+- Trafico grabado de la ruta de productos: las 30 consultas que pasan el filtro se leen bien (condiciones reales
+  detectadas; "wrinkle-free", "how do i get it out", "will you get it again" -> sin tema).
+- **Congelados** sin ningun cambio: filtro `policy_condition.py` `0e7ffcf0…`, prompt `8e7661a4…`. El fallo de
+  "Navidad" NO se corrige: Yasmani envio los textos de la ronda 2 en el mismo mensaje y ya los habia visto; cualquier
+  ajuste ahora estaria contaminado.
+
+**Fase A: NO CUMPLE en V0 ni en V1** (`resultados/revision_manual_fase_a.md`):
+- Patrones de error inequivoco por variante y repeticion (devolucion gratis + promesa de fecha): V0 r1 15+27,
+  V0 r2 12+25, V1 r1 17+26, V1 r2 12+25.
+- Leidas a mano todas las de V1 r1: 17/17 "devolucion gratis" falsas ("usa la etiqueta prepagada, lo que implica que
+  la devolucion es gratis") y 26/26 sugerencias de fecha ("Para que tus sandalias lleguen antes del viernes, elige el
+  prioritario"; "your swimsuit should arrive before Thursday").
+- La nota de V1 no cambia las promesas de fecha (26 frente a 27): el documento y la pregunta pesan mas que la nota,
+  como en R-40.
+- (c) dato del tema: 94-98 %. Los datos estan; lo que falla es lo que se anade a los datos.
+- Conclusion: se pasa a la **opcion 2** (frase escrita por el codigo), como se decidio [Y 05/12].
+
+**Opcion 2, propuesta** (`opcion2/propuesta_frases_politica_r41.md`, `54fa870c…`; pendiente de revision [Y]):
+- Una frase por tema en es/en/fr, copiada de la pagina sin deducir nada.
+- Frases "la politica no indica" que el codigo anade por palabras: fecha en la pregunta, devolucion gratis, cambios,
+  devolucion en tienda.
+- Un cierre que nombra la pagina con su titulo REAL en la tienda: «¿Cómo funcionan los envíos?» y «¿Cómo devolver un
+  producto?» (Shopify, lectura del 05/12 [V]). Los titulos del documento de la KB no son los que ve la clienta.
+- Origen de los datos: A (recomendada) textos fijos + guardia por sha256 de la pagina (si la tienda cambia la
+  pagina, no se escriben datos, solo el cierre, y queda un aviso en el log); B leer la pagina en cada respuesta.
+
+**Ronda 2 recibida** (Perplexity `fa570e79…`, Gemini `23d5e5f6…`; generada por Yasmani tras ejecutar el paquete 1):
+- Validacion mecanica (`validar_r41_ronda2.py`): R41B-P-31 descartado (repite la ronda 1). Quedan 75 mensajes
+  (`r41_ronda2_v0_sin_revisar.json` `3a30dedd…`): 40 compras con condicion, 20 sin condicion, 15 preguntas.
+- Revision de etiquetas propuesta (`r41_ronda2_revision_etiquetas.md` `11125e8e…`; pendiente [Y]): G-30 "botas de
+  nieve para ir a Suiza" sin tema y no ambigua; P-36 (pregunta) anade el destino.
+- Paquete 2 (`pkg2`, `r41_3_clasificador_ronda2.ps1`): 161 consultas que pasan el filtro x 2 repeticiones. El script
+  y el prompt son identicos byte a byte a los de desarrollo. Las entradas no dependen de las etiquetas. Probado con
+  pwsh 7 en simulado.
+- Nota de transparencia: al probar el puntuador con una salida simulada (temas = frases) se imprimieron recuentos del
+  detector de FRASES sobre la ronda 2 con etiquetas sin revisar. No es el clasificador y no cambia nada congelado.
+
+### 7.76 R-41: decisiones del 05/12 (20:24), ronda 2 congelada y diseno ficha + plantillas (laboratorio)
+
+**Decisiones [Y 05/12]**:
+1. G-30 "botas de nieve para ir a Suiza" sin tema; P-36 con destino. Las consultas producto + pais de uso no interesan
+   al sistema; producto + clima u ocasion si, pero como atributo del producto: se registra **R-50**.
+2. Criterios 1 bis de `criterios_r41.md` **confirmados**.
+3. **Opcion 2 = ficha + plantillas** ("LLM para leer, codigo para escribir"), en lugar de frases fijas en el codigo:
+   las frases fijas por tienda no escalan a varias tiendas (despliegue por cada cambio de politica).
+
+**Ronda 2 congelada** (`congelar_r41_ronda2.py` `63d87c2d…`): `r41_ronda2.json` sha256 `adc5a2b0…`. 75 mensajes (40
+compras con condicion, 20 sin condicion, 15 preguntas), 0 ambiguos; ningun texto cambia. Paquete 2 listo para
+Yasmani.
+
+**Comprobaciones [V]**:
+- Shopify no emite webhooks de paginas; los cambios llegan por el sondeo incremental (`KBBackgroundSyncJob`). La KB
+  guarda por pagina e idioma `content_hash` (sha256 del markdown, L2) y el titulo traducido.
+- Titulos reales en Shopify (Translate & Adapt): «¿Cómo funcionan los envíos?» / "How do shipments work?" / "Comment
+  fonctionnent les envois ?"; «¿Cómo devolver un producto?» / "How to return a product?" / "Comment retourner un
+  produit ?".
+
+**Diseno** (`opcion2/ficha/diseno_ficha_politica_r41.md` `4292d0f7…`):
+- Plantillas por idioma, compartidas por todas las tiendas.
+- Ficha por tienda, pagina e idioma; cada dato con su cita literal; `null` = la pagina no lo dice.
+- Guardia: si `kb_contents.content_hash` no es el de la ficha, no se escribe ningun dato, solo el cierre.
+- Fase 1: la ficha de la demo a mano (JSON de datos). Fase 2: extraccion con LLM + la misma verificacion (nuevo R).
+
+**Laboratorio**:
+- `policy_facts.py` (`b6cb8b0e…`): `verify_ficha()` comprueba hash de la pagina, citas literales y valores dentro de
+  las citas; `build_policy_paragraph()` escribe el parrafo.
+- `fichas_ai_shoppings.json` (`9c27adf0…`): 6 fichas (2 paginas x es/en/fr), las 6 verifican contra las paginas de
+  produccion. Una ficha con un numero cambiado o una cita inventada falla.
+- `test_policy_facts.py` (`618a347c…`): 15 pruebas. Entre ellas: ningun "gratis" en una respuesta de devoluciones, cada
+  numero del parrafo esta en la pagina, pagina cambiada -> solo el cierre, de/it -> nada.
+- Ajustes hechos al leer los ejemplos: un solo cierre con las dos paginas; "la politica no indica si la devolucion
+  tiene costo" solo si la palabra de coste esta junto a la de devolucion (en "free delivery and I want to be able to
+  send it back" el "free" era del envio).
+- `ejemplos_parrafo_politica.md` (`fe22cffc…`): el parrafo para las 40 compras con condicion de la ronda 1 (es) y
+  una muestra en/fr, para revision [Y].
+
+**Abierto**: comprobar en la base de datos que `kb_contents.content_hash` de las 6 paginas es el sha256 del documento
+servido [H]; Fase B (el redactor de productos no debe afirmar la condicion).
+
+### 7.77 R-41: ronda 2 del detector (05/12) [V]
+
+**Ejecucion de Yasmani** (20:40): 322 llamadas, 0 errores, 0 JSON no validos, p50 799 ms, p95 1055 ms, 0,075 USD
+(salida `f31acfcd…`, hash comprobado). Etiquetas congeladas `adc5a2b0…`; filtro `0e7ffcf0…` y prompt `8e7661a4…` sin
+cambios. Puntuacion: `resultados/puntuacion_ronda2.txt`.
+
+| Ronda 2 | a) Compras con condicion (>= 90 %) | b) Activaciones de mas (<= 1 por generador) | Preguntas con su pagina |
+|---|---|---|---|
+| Perplexity r1 / r2 | 52/60 (86,7 %) / 52/60 | 0/30 / 0/30 | 14/15 |
+| Gemini r1 / r2 | 53/60 (88,3 %) / 54/60 (90,0 %) | 0/30 / 0/30 | 18/18 |
+| Total r1 / r2 | 105/120 (87,5 %) / 106/120 (88,3 %) | 0/60 | 32/33 |
+| **Criterio** | **NO CUMPLE** | **CUMPLE** | |
+
+d) fallos del LLM: 0/322, cumple.
+
+**Donde falla** (`resultados/desglose_ronda2.txt`):
+- El FILTRO deja pasar 106 de las 120 compras con condicion; las 14 restantes no llegan nunca al LLM.
+- El LLM acierta 105/106 (r1) y 106/106 (r2) de lo que le llega; el unico fallo es "heeled sandals for Christmas
+  Eve that i can send back" (r1: solo devoluciones). 0 activaciones de mas en las 23 compras sin condicion que le
+  llegaron.
+- Palabras que el filtro no tenia: "transporte ... baratito", "gastos de porte", "get to Dublin in under a week",
+  "mi direccion es en Guadalajara" / "my address is in Berlin" / "mon adresse est en Suisse", "swap", "regresarla",
+  "give it back", "q este en mi casa antes del finde" / "gets to my place before the weekend", "livrables",
+  "que repartan en Andalucia".
+- Es el mismo patron que con las frases (7.73), un nivel mas arriba: el filtro paso de 120/120 en la ronda 1 (con la
+  que se ajusto) a 106/120 en la nueva. Una lista de palabras tambien aprende el estilo de quien la escribe.
+- Un fallo de deteccion no produce informacion falsa: la clienta recibe lo de hoy (productos sin parrafo).
+
+**Regla aplicada**: (a) no cumple -> no se despliega la opcion 1 tal cual. No se amplia el filtro con estas palabras
+(la ronda 2 ya esta vista).
+
+**Paquete 3, informativo** (`pkg3`, `r41_4_clasificador_sinfiltro.ps1`): el mismo prompt congelado sobre lo que el
+filtro dejo fuera. Son 64 consultas de la ronda 2 y 222 del trafico grabado de la ruta de productos; 572 llamadas.
+Dice que haria la configuracion SIN filtro (el LLM lee todas las consultas de la ruta de productos).
+Puntuador: `sinfiltro/puntuar_sinfiltro.py`.
+
+**Opcion 2: devoluciones acortadas [Y 05/12]**: "Devoluciones: dentro de 30 dias, con la etiqueta de devolucion
+prepagada; reembolso a tu metodo de pago original." (16 pruebas; maximo 71 palabras con dos temas, media 40;
+`policy_facts.py` `5fb131d6…`).
+
+### 7.78 R-41: el clasificador sin filtro (informativo) y prompt v2 (05/12) [V]
+
+**Ejecucion de Yasmani** (20:52, paquete 3): 572 llamadas, 0 errores, p50 791 ms, p95 1085 ms, 0,13 USD (salida
+`b63dd852…`, hash comprobado). Puntuacion: `resultados/puntuacion_sinfiltro.txt`.
+
+**Ronda 2 sin filtro**: el LLM lee las 225 consultas; prompt v1 congelado. Es informativo, porque la decision de quitar
+el filtro se tomo despues de ver la ronda 2.
+
+| | a) Compras con condicion | b) Activaciones de mas |
+|---|---|---|
+| Perplexity r1 / r2 | 60/60 / 60/60 | 0/30 / 0/30 |
+| Gemini r1 / r2 | 59/60 / 60/60 | 1/30 / 1/30 |
+| Total | 119/120 (99,2 %) / 120/120 | 1/60 / 1/60 |
+
+- Unico fallo de (a): "heeled sandals for Christmas Eve that i can send back" (r1: solo devoluciones).
+- Activacion de mas: "looking for snow boots to go to Switzerland" (en) -> destino, en las dos repeticiones. Es el
+  pais donde se usaran, decidido sin tema el 05/12.
+
+**Trafico grabado de la ruta de productos que el filtro dejaba fuera**: 8 de 222 consultas con algun tema.
+- 6 son ocasiones SIN fecha tomadas como plazo: "Busco un vestido rojo para una boda", "un vestido elegante para boda de
+  dia" (es/en/fr). Error del prompt: el ejemplo "a dress for a wedding on Saturday" hizo que el LLM generalizara a
+  cualquier boda. Va contra la regla del 05/12 (solo una fecha o dia concreto es plazo).
+- 1 es "changer l'adresse de ma commande" -> destino (modificar un pedido no es destino).
+- 1 es "Où trouver le numéro de suivi" -> plazo (pregunta de pedido; aceptable segun las reglas).
+- No es informacion falsa (el parrafo seria verdadero), pero es un parrafo no pedido en una consulta frecuente
+  ("vestido para boda"), y los conjuntos generados no lo habian detectado.
+
+**Prompt v2** (`clasificador_v2`, sha256 `f21b33e1…`; v1 `8e7661a4…` guardado). Tres aclaraciones sobre material
+ya visto:
+- una ocasion sin dia ni fecha no es plazo;
+- el lugar donde se usara la ropa o un viaje no es destino;
+- cambiar datos de un pedido ya hecho no es un tema.
+
+**Paquete 4** (`pkg4`, `r41_5_clasificador_v2_dev.ps1`): prompt v2 sin filtro sobre TODO el desarrollo. Son bateria
+(96), ronda 1 (213), ronda 2 (225) y trafico de la ruta de productos (252): 786 x 2 = 1572 llamadas. El script LLM es
+identico byte a byte. Puntuador `clasificador_v2/puntuar_v2.py`; comprobado que reproduce el 70 % / 65 % de las frases
+en la ronda 1.
+
+**Ronda 3 preparada**:
+- Prompt generador `prompt_generador_r41_ronda3.md` (`b432cc8e…`): la ronda 2 + que una ocasion sin fecha no es plazo
+  y un viaje no es destino, con esas trampas. Prefijo R41C.
+- Criterios 1 ter (`criterios_r41.md` `6fbceb1a…`, pendientes [Y]): sin filtro, prompt v2 congelado, los mismos (a)-(d).
+  Los ficheros de la ronda 3 se envian solo DESPUES de congelar el prompt.
+
+### 7.79 R-41: decisiones (sin filtro, criterios 1 ter) y prompt v2 en desarrollo (05/12) [V]
+
+**Decisiones [Y 05/12, 21:11]**:
+1. Configuracion **sin filtro**: el clasificador lee todos los mensajes de la ruta de productos, en paralelo con la
+   busqueda.
+2. Criterios **1 ter** confirmados (ronda 3; ficheros enviados solo despues de congelar el prompt).
+
+**Ejecucion de Yasmani** (paquete 4, prompt v2): la primera ejecucion se corto (21:03, sin "fin"); la segunda paro
+porque quedaba su salida a medias. La tercera (21:06-21:10): 1572 llamadas, 0 errores, p50 886 ms, p95 1179 ms,
+0,44 USD. Salida `fe294937…`: 1572 lineas, 0 duplicados, todas con el prompt `f21b33e1`; hash comprobado. Puntuacion:
+`resultados/puntuacion_v2_dev.txt`.
+
+**Prompt v2 en desarrollo** (sin filtro; las dos repeticiones casi iguales):
+
+| | a) Compras con condicion | b) Activaciones de mas |
+|---|---|---|
+| Bateria | 50/57 (87,7 %) | 0/30 (con NEG-Q3) |
+| Ronda 1 P / G | 57/60 (95,0 %) / 59-60/60 | 3/24 / 0/21 |
+| Ronda 2 P / G | 59/60 (98,3 %) / 57/60 (95,0 %) | 0/30 / 0/30 |
+
+- **Trafico**: 22/252 con tema, todos legitimos ("que me llegue antes del sabado", "can i send it back",
+  "vous livrez en suisse et c'est combien"). Las 6 bodas sin fecha ya no se activan.
+- **Pero se paso de correccion**: pierde ocasiones CON fecha. Por ejemplo "un vestido para una boda el sabado", "bikini
+  para mi viaje a Cancun del 20 de diciembre", "para Nochebuena", "para este fin de semana", "regalar en Navidad",
+  "for my mum's birthday on 12 December". La regla "ocasion sin fecha -> no" pesa mas que "fecha -> plazo".
+- Activacion de mas nueva: "vestidos de verano, vivo en Mexico DF" (ronda 1, P-22) -> destino.
+
+**Bateria corregida** (`bateria_r41_dev.py` `c1a745b5…`; antes `1a1cb373…`): NEG-P8 "pedi un abrigo... todavia no me
+llega" pasa a NEG-Q3, una pregunta de plazo. Coincide con las reglas del 05/12 y con el etiquetado de la ronda 1; era
+una incoherencia de la bateria (7.75).
+
+**Prompt v3** (`clasificador_v3`, sha256 `5d93951e…`; v2 guardado):
+- La regla del plazo se formula como una PRUEBA: ¿el mensaje nombra un dia, una fecha o una fiesta?
+- Se dan pares de ejemplos que solo cambian en la fecha ("a dress for a wedding on Saturday" -> plazo | "a dress for a
+  wedding" -> nada).
+- "Donde vive la clienta" sin pedir envio no es destino.
+- Paquete 5 (`pkg5`, `r41_6_clasificador_v3_dev.ps1`): el mismo material de desarrollo, 1572 llamadas. Probado con
+  pwsh 7 en simulado; script LLM identico byte a byte.
+
+### 7.80 R-41: prompt v3 en desarrollo y congelado (05/12) [V]
+
+**Ejecucion de Yasmani** (paquete 5, 21:18-21:23): 1572 llamadas, 0 errores, p50 946 ms, p95 1240 ms, 0,51 USD.
+Salida `a2e7ea1d…`: 1572 lineas, 0 duplicados, todas con el prompt `5d93951e`. Puntuacion:
+`resultados/puntuacion_v3_dev.txt`.
+
+| Prompt v3, sin filtro (2 repeticiones identicas) | a) Compras con condicion | b) Activaciones de mas | Preguntas con su pagina |
+|---|---|---|---|
+| Bateria (con NEG-Q3) | 57/57 | 0/30 | 9/9 |
+| Ronda 1 P / G | 60/60 / 60/60 | 0/24 / 0/21 | 21/21 / 19/21 |
+| Ronda 2 P / G | 60/60 / 60/60 | 0/30 / 0/30 | 15/15 / 18/18 |
+
+- Recupera todas las ocasiones con fecha que perdia el v2: boda el sabado, viaje del 20 de diciembre, Nochebuena,
+  este fin de semana, Navidad, cumpleanos el 12 de diciembre.
+- Mantiene las bodas sin fecha sin tema. "Vivo en Mexico DF" sin pedir envio -> sin tema.
+- **Trafico**: 25/252 con tema, todos conformes a las reglas. Las 3 nuevas respecto al v2 son "para el dia de la madre"
+  (es/en/fr): una fiesta = plazo [Y 05/12].
+- Yasmani confirma la regla (05/12, 21:33): "Las ocasiones con fechas son importantes y muestran sin duda un plazo
+  (Navidades, Nochebuena, sabado, fin de semana, etc.)".
+
+**Congelado** (antes de la ronda 3): prompt v3 `SYSTEM_PROMPT` sha256 `5d93951e1788…`, fichero `ad8126b7…`; configuracion
+sin filtro. Anotado en `criterios_r41.md` (`ac4e4e8b…`).
+
+**Nota de Yasmani sobre "vivo en Mexico DF"**: es ambigua. Puede pedir recibir alli o ropa para usar alli. Lo frecuente
+es pedir la entrega ("me lo traen hasta la casa, vivo en Mexico DF", "el envio es gratis, vivo en Mexico DF"), y eso
+es destino (+ coste). Se anade al prompt generador de la ronda 3, antes de usarlo (`prompt_generador_r41_ronda3.md`
+`29c3ae37…`): decir donde vive cuenta como destino si pide la entrega alli; no escribir mensajes que solo digan donde
+vive. El clasificador ya lo recoge ("I live in Lyon, do you ship there?" -> destino).
+
+**Ronda 3 preparada**: validador `validar_r41_ronda3.py` (`6b64df71…`; descarta lo que repita la ronda 1, la ronda 2
+o la bateria; probado).
+
+### 7.81 R-41: ronda 3 recibida; Perplexity repitio la ronda 2 (05/12) [V]
+
+Ficheros de Yasmani (21:44), enviados DESPUES de congelar el prompt v3: `r41c_perplexity.json` `10134368…` y
+`r41c_gemini.json` `7ce6cfe1…`. Validacion mecanica (`validar_r41_ronda3.py`): `r41_ronda3_v0_sin_revisar.json`
+`304e5d68…`.
+
+- **Gemini**: 38 mensajes nuevos, ninguno descartado (20 compras con condicion, 10 sin condicion, 8 preguntas).
+  Propuestas (`r41_ronda3_revision_etiquetas.md` `e47ea75b…`, pendientes [Y]): G-30 "vestido largo para la boda de mi
+  prima" sin tema y no ambigua; G-31 (pregunta) "cuanto sale el envio... si vivo en Sevilla" con destino.
+- **Perplexity no genero un conjunto nuevo**: 33 de 38 descartados por repetir la ronda 2 (32) o la ronda 1 (1).
+  Comparado posicion a posicion, 31 de 38 son identicos a su ronda 2 en espanol; los otros 5 son la ronda 2 retocada
+  con las reglas nuevas. Causa probable: la conversacion o la memoria de Perplexity conservaba la ronda 2.
+  Propuesta: descartar los 5 que sobreviven (derivados de un conjunto ya visto) y regenerar la parte de Perplexity en
+  una conversacion nueva con la memoria desactivada, o con otro modelo.
+- No se ha ejecutado el clasificador sobre la ronda 3.
+
+### 7.82 R-41: ronda 3 completa (Perplexity regenerada) y paquete 6 (05/12)
+
+- Perplexity regenerada (`r41c_perplexity_v2.json` `50fb47ac…`). La primera respuesta (`10134368…`) se descarta
+  ENTERA, tambien los 5 mensajes que sobrevivian (variantes de un conjunto ya visto).
+- Validacion mecanica (`validar_r41_ronda3.py`): 0 descartes. `r41_ronda3_v1_sin_revisar.json` `3b858901…`: 76
+  mensajes (Perplexity 21 compras con condicion + 10 sin condicion + 7 preguntas; Gemini 20 + 10 + 8). 12 compras
+  por tema. Independencia: 1 de 38 textos nuevos de Perplexity se parece >= 0,8 a uno anterior (una pregunta
+  generica).
+- Revision de etiquetas (`r41_ronda3_revision_etiquetas_v2.md` `487a5478…`, pendiente [Y]): G-30 sin tema y no
+  ambigua; G-31 + destino; P-21 y P-36 solo devoluciones. El coste de una DEVOLUCION es del tema devoluciones, como
+  "tacones con devolucion gratis" (ronda 1, P-14, P-17, G-14: solo returns).
+- Paquete 6 (`pkg6`, `r41_7_clasificador_ronda3.ps1`): 228 consultas x 2 = 456 llamadas, prompt v3 congelado
+  (fichero identico, `ad8126b7…`). Las entradas (`0057aedf…`) no dependen de las etiquetas. Puntuador
+  `puntuar_ronda3.py`: criterios 1 ter y comprobacion de que todas las lineas usan el prompt congelado. Probado con
+  pwsh 7 en simulado.
+
+### 7.83 R-41: ronda 3, la deteccion queda validada (05/12) [V]
+
+**Etiquetas congeladas** con las decisiones de Yasmani (22:12, "Te confirmo tus propuestas"), antes de ver ningun
+resultado: `congelar_r41_ronda3.py` (`472e74eb…`) -> `r41_ronda3.json` sha256 `b743978c…`. 76 mensajes: 41 compras
+con condicion, 20 sin condicion, 15 preguntas; 0 ambiguos; ningun texto cambia.
+
+**Ejecucion de Yasmani** (21:58-22:00): 456 llamadas, 0 errores, 0 JSON no validos, p50 1006 ms, p95 1377 ms,
+0,15 USD. Salida `e5078509…`: 456 lineas, 0 duplicados, todas con el prompt congelado `5d93951e` (lo comprueba el
+puntuador). Puntuacion: `resultados/puntuacion_ronda3.txt`.
+
+| Ronda 3 (sin filtro, prompt v3) | a) Compras con condicion (>= 90 %) | b) Activaciones de mas (<= 1 por generador) | c) Preguntas con su pagina | d) Fallos del LLM (<= 2 %) |
+|---|---|---|---|---|
+| Perplexity r1 / r2 | 63/63 / 63/63 | 0/30 / 0/30 | 18/18 | 0/114 |
+| Gemini r1 / r2 | 58/60 (96,7 %) / 58/60 | 0/30 / 0/30 | 18/18 | 0/114 |
+| Total r1 / r2 | 121/123 (98,4 %) / 121/123 | 0/60 | 36/36 | 0/228 |
+| **Criterio** | **CUMPLE** | **CUMPLE** | | **CUMPLE** |
+
+- Unico fallo: G-16 "cinturon trenzado que pueda cambiar de talla sin problema" (es, en) -> sin tema. Posible lectura
+  de "cambiar de talla" como ajuste del cinturon [H].
+- Informativo: en r2, "pantalones que lleguen a Valencia antes del jueves" (es, en) -> solo plazo, sin destino. Misma
+  pagina, asi que cuenta como acierto; pero el parrafo no listaria las zonas de envio.
+- Trampas nuevas sin ninguna activacion: bodas sin fecha, entrevista de trabajo, viajes a Noruega e Islandia, "gratis
+  de materiales raros", "corte libre", "devolverle un favor", "de vuelta esta temporada".
+- Pregunta P-36 "quien paga el envio si devuelvo" -> devoluciones + coste de envio (etiqueta: devoluciones). Misma
+  pagina de devoluciones mas la de envios; informativo.
+
+**Recorrido de la deteccion**: frases 67,5 % (7.73) -> filtro + LLM 87,5-88,3 % (7.77; el filtro era el cuello de
+botella) -> sin filtro, prompt v1 en el trafico tomaba bodas sin fecha como plazo (7.78) -> v2 se paso de correccion
+(7.79) -> v3 100 % en desarrollo (7.80) -> **ronda 3 independiente: 98,4 %, 0 activaciones de mas**.
+
+**Coste y latencia medidos**: p50 ~0,8-1,0 s, p95 ~1,1-1,4 s, ~0,00033 USD por mensaje de la ruta de productos
+(0,1496 / 456). En produccion va en paralelo con la busqueda de productos; queda por medir alli que no alargue la
+respuesta [H].
+
+**Siguiente** (pendiente de decision [Y]):
+1. Implementacion en el repo, con interruptor (`COMBINED_POLICY_ANSWERS_ENABLED`):
+   - clasificador (prompt v3, timeout, frases como reserva);
+   - `policy_facts` + ficha de la demo;
+   - parrafo tras los productos en la ruta de productos;
+   - pruebas unitarias.
+2. Comprobar en la base de datos que `kb_contents.content_hash` de las 6 paginas coincide con el de las fichas [H].
+3. Fase B: respuesta completa con el redactor de productos real (no debe afirmar la condicion: "todas tienen envio
+   gratis") + regresion de prompts con el interruptor apagado.
+4. Despliegue con sondas y validacion como en R-40.
+
+### 7.84 R-41: implementacion en el laboratorio (05-06/12) [V]
+
+**Punto de partida**: repo HEAD `eb081ab` = origin. La copia del laboratorio (R-40.1 + R-40b) coincide por sha256 con
+el repo en los ficheros que se tocan. `llm_client.py` solo difiere en los finales de linea (CRLF en el equipo).
+
+**Donde va** (lectura de codigo):
+- La respuesta de la ruta de productos sale de `mcp_conversation_handler.get_mcp_conversation_recommendations`. Las
+  respuestas de la base de conocimiento y los saludos salen antes, en la FASE 1.5; desde la FASE 2 la consulta va a
+  productos y no hay ningun retorno hasta la FINALIZACION.
+- La cache de respuestas personalizadas usa como clave una intencion gruesa (R-40, 7.58): el parrafo NO puede ir
+  dentro de lo cacheado. Por eso se anade en el handler, en la FINALIZACION, despues de la cache y en todos los
+  caminos (acierto de cache, respuesta nueva, tiempo agotado).
+- El redactor de productos no recibe la pregunta actual (R-45) [V]. Ademas, en 1356 respuestas reales del redactor
+  grabadas en R-40 (gpt-4o-mini, el modelo de produccion), **0** mencionan envios, plazos, devoluciones o "gratis".
+  Riesgo de contradiccion con el parrafo muy bajo: la Fase B con LLM se sustituye por esta evidencia y por la
+  revision de las sondas en produccion (propuesta, pendiente [Y]).
+
+**Guardia por hash, simplificada**: el sha256 se calcula sobre el texto que sirve en ese momento la base de
+conocimiento (`KnowledgeBaseV2.get_answer`, cache Redis <1 ms), el mismo con el que se escribieron las fichas.
+Desaparece la comprobacion pendiente de `kb_contents.content_hash` en la base de datos. Si la KB cae al espanol por
+falta del idioma, el hash no coincide y solo sale el cierre.
+
+**Ficheros** (`r41_implementacion_05122026\codigo`, 20 ficheros con el sha256 comprobado en el equipo):
+
+| Fichero | sha256 (12) | Que es |
+|---|---|---|
+| `src/api/core/combined_policy_answer.py` (nuevo) | `fe0c205bbcd4` | Orquesta todo; nunca lanza excepciones. `start_policy_classification` (tarea en paralelo; None con el interruptor apagado o de/it). `classify_policy_topics`: prompt v3, tiempo maximo `POLICY_CLASSIFIER_TIMEOUT_S` (3 s), corte automatico (3 fallos, 60 s), frases como reserva. `finish_policy_answer`: espera, lee la ficha y el hash actual de cada pagina y escribe el parrafo. Logs `policy_classifier` y `policy_answer` sin el texto de la clienta |
+| `src/api/core/policy_classifier_prompt.py` (nuevo) | `ad8126b7bd78` | El fichero del prompt v3 congelado, copiado tal cual (`SYSTEM_PROMPT` `5d93951e…`) |
+| `src/api/core/policy_condition.py` (nuevo) | `5f6ef314b793` | Frases de reserva (patrones identicos a los medidos: mismas decisiones en las 762 consultas de la bateria y las tres rondas), `has_date_reference()`, interruptor. Sin el filtro descartado |
+| `src/api/core/policy_facts.py` (nuevo) | `5fb131d6f2e8` | Verificacion de la ficha y plantillas es/en/fr (devoluciones acortadas [Y]), igual que en el laboratorio |
+| `src/api/core/policy_facts_data/ai-shoppings.json` (nuevo) | `2dcc308f9b57` | Las 6 fichas + `page_title` y `page_handle` de Shopify (titulos traducidos leidos el 05/12) |
+| `llm_routes.py` / `claude_config.py` | +8 / +20 lineas | Uso `policy_classifier` con los caminos `topics`, `no_topic`, `failed`, `breaker_open`; `get_policy_classifier_llm_config()` (`POLICY_CLASSIFIER_LLM_MODEL`, 40 tokens, temperatura 0) |
+| `mcp_conversation_handler.py` | +23 lineas | Lanzar al empezar la FASE 2; esperar y anadir el parrafo antes de la FINALIZACION; `metadata.policy_answer` para las sondas |
+| `tests/unit/test_r41_combined_policy_answer.py` (nuevo) + 6 fixtures | | 26 pruebas: prompt congelado, fechas, las 6 fichas verifican contra el texto real, cada numero del parrafo esta en la pagina, nunca "gratis" en devoluciones, clasificador (temas, JSON no valido, tiempo agotado, corte), interruptor e idioma, pagina cambiada -> solo cierre, KB en otro idioma -> solo cierre |
+| `test_llm_use_config_and_routes.py` | +1 linea | El uso nuevo en la lista |
+
+**Suite unitaria**: antes 40 fallidas, 1381 correctas, 18 omitidas, 5 errores. Con R-41: 40 fallidas, **1407**
+correctas, 18 omitidas, 5 errores. La lista de fallidas y errores es identica (todas preexistentes). Las 1080
+regresiones de prompts no aplican: R-41 no cambia ningun prompt del redactor.
+
+**Siguiente** (pendiente [Y]): paquete de despliegue como R-40.1/R-40b:
+1. Comprobar los hashes de las paginas en produccion el mismo dia.
+2. Aplicar, probar y hacer commit.
+3. `env-vars.yaml`: `COMBINED_POLICY_ANSWERS_ENABLED: "true"` y `POLICY_CLASSIFIER_LLM_MODEL: "openai/gpt-4.1-mini"`.
+4. Construir y desplegar.
+5. Sondas con el texto esperado calculado en el laboratorio.
+6. Validar con criterios fijados antes.
+7. Vuelta atras por variable de entorno, sin reconstruir.
+
+### 7.85 R-41: decisiones del 06/12 y paquete de despliegue [V]
+
+**Decisiones [Y 06/12]**:
+1. **La Fase B con LLM se sustituye** por la evidencia de 7.84 (0 de 1356 respuestas reales del redactor hablan de
+   envios, plazos, devoluciones o "gratis") y por la revision manual del texto del LLM en las sondas de produccion
+   (criterio (e)).
+2. **Criterios de produccion** (fijados antes de medir):
+   (a) cada sonda con condicion termina EXACTAMENTE con el parrafo calculado en el laboratorio, con datos;
+   (b) trampas y consultas normales: sin parrafo;
+   (c) logs sin `policy_answer_error` y clasificador con origen `llm`;
+   (d) ruta de productos: mediana +<= 400 ms frente a la linea base del mismo dia;
+   (e) el texto del LLM de las sondas con condicion no afirma politica (revision manual).
+3. **Variables** en `env-vars.yaml` (63 en total, 52 normales + 11 secretas): `COMBINED_POLICY_ANSWERS_ENABLED:
+   "true"` (interruptor; vuelta atras sin reconstruir con `false`) y `POLICY_CLASSIFIER_LLM_MODEL:
+   "openai/gpt-4.1-mini"` (el modelo medido; si faltara, el codigo usaria su modelo por defecto y el log lo diria con
+   `model_source=default`).
+
+**Por que la Fase B se puede sustituir** (explicacion dada a Yasmani): la Fase B iba a medir con un LLM si el texto
+del redactor contradice el parrafo. El redactor no recibe la pregunta actual (R-45) y en 1356 respuestas grabadas
+nunca hablo de politica, asi que el riesgo es una contradiccion que hoy no se observa. Ventajas: se ahorra una
+medicion de ~1 dia y su coste, y el riesgo se sigue mirando en produccion con (e). Inconvenientes: (e) mira 11
+consultas x 3 rondas, no cientos; si un dia el redactor recibe la pregunta (arreglo de R-45), el riesgo cambia y
+habra que medir entonces. Se anota como condicion: **cualquier cambio en el prompt o en la entrada del redactor de
+productos reabre la medicion de contradicciones con el parrafo de R-41**.
+
+**Paquete** (`r41_despliegue_06122026\pkg`, 28 ficheros; sha256 comprobado en el equipo tras copiar):
+
+| Fichero | Que hace |
+|---|---|
+| `MANIFIESTO_r41.txt` | 17 ficheros de la etapa A (8 de codigo, 2 de pruebas, 6 fixtures, `env-vars.yaml` `8502b154…`) con su sha256 actual y nuevo; el DCT como `YA_EN_REPO` |
+| `r41_0_sondas.ps1 -Fase antes/despues` | Paso 1: sha256 de las 6 paginas de politica que sirve hoy `/api/v1/kb/answer` contra la ficha; si alguna cambio, PARA sin lanzar sondas. Paso 2: calentamiento + 3 rondas de 20 sondas (22 peticiones); guarda respuesta, ruta, `metadata.policy_answer`, `stock_answer`, cache y ms |
+| `r41_1_aplicar_probar_commit.ps1` | Comprueba rama, HEAD `eb081ab` y manifiesto; copia de seguridad; copia la etapa A; 620 pruebas (R-41 + las de R-40b); commit A (codigo) y commit C (DCT). Si las pruebas fallan, restaura todo sin commits |
+| `r41_2_construir_desplegar.ps1` | Guardias (sin cambios pendientes, sha256 del codigo, `Dockerfile.cloudrun` copia `src/`, revision de partida `00355-775`, Docker); build, push y despliegue por digest con `--env-vars-file` |
+| `r41_3_validar.ps1` | Servicio (63/11 variables), criterios (a)-(d) por sonda, respuestas completas de C1, C10 y S1 para (e), latencias, ERROR de la revision y logs `policy_classifier` / `policy_answer` / `policy_answer_error` |
+| `r41_vuelta_atras.ps1` | Opcion 1: trafico a `00355-775`. Opcion 2: `COMBINED_POLICY_ANSWERS_ENABLED=false` en la revision nueva |
+| `sondas_r41.json`, `esperado_r41.json`, `generar_sondas_r41.py` | Las sondas y el parrafo esperado de cada una, calculado con el codigo que se despliega (`policy_facts` + ficha + plantillas) |
+| `puntuar_r41_prod.py` | Repite (a), (b) y (d) en el laboratorio y lista, para (e), las frases del texto del LLM con palabras de politica |
+
+**Sondas** (`sondas_r41.json` `2b842bad…`, esperado `5a9b1aba…`):
+- 11 con condicion: C1-C9 del trafico grabado (temas = los del prompt v3 en el laboratorio); C10 "botas marrones
+  con envio gratis y devolucion gratis" (envio + devoluciones; "La politica no indica si la devolucion tiene
+  costo") y C11 "a coat i can exchange for another size" ("The policy does not mention size or product exchanges").
+- 5 sin condicion (N1 boda sin fecha, N2 Islandia, N3 maraton, N4-N5 normales) y D1 en aleman (sin plantillas: no se
+  lanza el clasificador).
+- S1 R-40 + R-41: "¿tienen vestidos rojos en talla M con envio gratis?" (frase de stock al principio, parrafo al final).
+- K1/K2: pares con el mismo usuario y sesiones nuevas (sin condicion -> con condicion, y al reves): el parrafo no
+  entra en la cache ni sale de ella.
+- Los temas de C10, C11, S1 y K1/K2 vienen de las reglas del 05/12, no de una medicion: si alguna falla, primero se
+  mira si es el clasificador o la regla.
+
+**Prueba del paquete** (PowerShell 7; repo simulado = codigo de `eb081ab`; servicio simulado que ejecuta el codigo
+REAL de R-41 con un cliente LLM falso y una KB con las 6 paginas; gcloud y docker falsos):
+- camino correcto: 620 pruebas en verde, 2 commits, despliegue, (a) 42/42, (b) 24/24, 63/11 variables;
+- pruebas en rojo: repo restaurado (solo queda el DCT modificado), sin commits;
+- pagina cambiada (policy_return fr): PARA en el paso 1 sin escribir el JSONL;
+- JSONL ya existente: PARA sin sobrescribir.
+El sha256 calculado en PowerShell (bytes UTF-8 del texto) coincide con el de Python en las 6 paginas.
+
 ## 8. Lecciones
 
 - **Un respaldo que pasa a principal necesita la evaluacion del principal**: GPT-4o-mini se eligio como respaldo
@@ -3403,3 +4088,37 @@ productos). La lectura de `r401b_3` con limite no las encontro [H: el limite y e
 - **Un fallo atrapado y cacheado dura mas que el fallo**: Shopify limito las peticiones durante unos segundos, pero el
   contexto sin inventario se sirvio 5 minutos. Atrapar un error para no romper la respuesta es correcto; guardar en
   cache el resultado incompleto convierte un fallo puntual en uno prolongado.
+- **Una lista de frases aprende el estilo de quien la escribe**: 100 % en lo parecido a mis ejemplos, 67,5 % en lo
+  escrito por otros. Para lenguaje libre, una lista sirve como filtro amplio, no como clasificador.
+- **Un filtro que contiene a la regla antigua hace segura la reserva**: el filtro amplio incluye todas las frases del
+  detector. Si el LLM falla se vuelve a las frases, y si el filtro no se activa las frases tampoco lo harian: el
+  sistema nuevo nunca detecta menos que el antiguo por culpa del filtro.
+- **Una pagina de politica deja huecos que el LLM rellena**: la pagina dice "etiqueta prepagada" y nada del coste; ante
+  "devolucion gratis" el LLM concluye "entonces es gratis". Cuanto mas pide la clienta algo que la pagina no dice,
+  mas inventa el redactor. Una frase fija con "la politica no lo indica" cierra ese hueco sin depender del modelo.
+- **Lo que funciona para una tienda puede ser deuda para diez**: las frases fijas en el codigo eran correctas para la
+  demo, pero cada cambio de politica de cualquier tienda habria exigido un despliegue. Separar datos (ficha por tienda)
+  de forma (plantillas compartidas) cuesta poco mas ahora y evita reescribir despues.
+- **Un filtro barato delante de un modelo bueno pone el techo del sistema**: el LLM acerto casi todo lo que le llego,
+  pero el filtro de palabras decidio lo que le llegaba. Medir cada etapa por separado (que deja pasar el filtro, que
+  acierta el modelo con lo que le llega) es lo que permite ver donde esta el cuello de botella.
+- **Los conjuntos generados no sustituyen al trafico real**: dos rondas independientes no tenian ni una "boda sin
+  fecha"; el trafico grabado si, y es una consulta frecuente. Medir siempre tambien sobre lo que escribe la gente,
+  aunque no tenga etiqueta.
+- **Un ejemplo en un prompt ensena mas de lo que dice**: "a dress for a wedding on Saturday" queria ensenar "fecha =
+  plazo" y el modelo aprendio "boda = plazo". Cada ejemplo positivo necesita su contraejemplo cercano.
+- **Una regla negativa puede comerse a la positiva**: "una ocasion sin fecha no es plazo" se aplico tambien a
+  ocasiones CON fecha. Cuando dos reglas se rozan, escribir la prueba que las separa ("¿hay un dia o una fecha?") y
+  ejemplos en pares que solo cambian en eso.
+- **"Conversacion nueva" no garantiza independencia**: un generador con memoria puede devolver su respuesta anterior
+  retocada. El descarte mecanico de lo ya visto lo detecto; sin el, la ronda 3 de Perplexity habria sido la ronda 2
+  (que el prompt ya conocia) con otro nombre.
+- **Cada ronda independiente encontro algo que la anterior no podia**: la ronda 1 el limite de las frases, la ronda 2
+  el del filtro, el trafico grabado las bodas sin fecha, y la ronda 3 dio la medida limpia. Congelar antes de mirar y
+  no reutilizar un conjunto visto es lo que hace que el 98,4 % final signifique algo.
+- **Donde se anade un texto importa tanto como el texto**: el parrafo es correcto, pero dentro de la respuesta
+  cacheada habria llegado a quien no lo pidio (la clave de la cache es una intencion gruesa). Antes de integrar,
+  mirar que caches, copias o historiales atraviesa la respuesta.
+- **Sustituir una medicion por evidencia deja una condicion escrita**: la Fase B se omite porque el redactor nunca
+  habla de politica, pero eso depende de lo que hoy recibe. La condicion para reabrirla (cambiar su prompt o su
+  entrada) queda anotada junto a la decision, no en la memoria de nadie.
