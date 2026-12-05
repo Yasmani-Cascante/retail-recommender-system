@@ -89,10 +89,11 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-43 | **Inventario simulado con numeros aleatorios en los endpoints REST de productos** [V, lectura de codigo 02/12]: `src/api/inventory/inventory_service.py::_fetch_shopify_product` devuelve `inventory_quantity = random.randint(0, 50)`, y `routers/products_router.py` lo usa en `/products` (enriquecer y filtrar disponibles) y en otro listado. El chat NO lo usa (el stock del chat sale de Shopify GraphQL: `get_product_context_by_handle`). Riesgo: cualquier pantalla o cliente que use esos endpoints muestra disponibilidad inventada | Media (veracidad, si algo los consume) | Registrado; comprobar si el widget o la tienda llaman a esos endpoints y, si si, sustituir por el stock real o quitar el enriquecimiento. No se toca en R-40 |
 | R-44 | **La busqueda no tiene en cuenta el stock ni la talla pedida** [V, lectura de codigo 02/12, diseno de R-40]: "¿tienen vestidos rojos en S?" puede mostrar vestidos rojos sin la S. Con R-40 la respuesta lo dira con honestidad, pero seria mejor mostrar primero los que si la tienen | Media (calidad de la busqueda) | Registrado; despues de R-40 (cambia el orden de los resultados: medir con cuidado) |
 | R-45 | **El redactor de productos no recibe la pregunta actual del cliente** [V, lectura de codigo 03/12]: `routers/mcp_router.py` llama a `get_mcp_conversation_recommendations` (l. 997, que llama al redactor) ANTES de guardar el turno (`add_conversation_turn_with_recommendations`, l. 1035). El prompt solo lleva el historial de los turnos ANTERIORES ("(primera consulta del usuario)" en el primer mensaje) y `current_query` solo se usa para una comprobacion interna. El texto pide "por que estos productos son ideales para su busqueda" sin decirle cual fue la busqueda; el modelo lo deduce de los titulos | Media (calidad de todas las respuestas de productos; en R-40 impide responder por el producto nombrado) | Registrado. En R-40 se mide una variante que anade la pregunta SOLO al bloque de stock (`PRODUCT_STOCK_INCLUDE_QUESTION`, 7.54). Arreglarlo para todas las respuestas cambia todos los textos de productos: medir aparte |
-| R-40b | **F-05 (disponibilidad del producto en contexto: pagina o boton) pasa a usar la frase de stock de R-40** [Y 03/12, opcion A]. Hoy F-05: cifras exactas con umbral 5; con alerta oculta al redactor las tallas con 6 o mas unidades y las agotadas (7.56); bloque de alerta solo en es/en. Conservar la talla habitual de la clienta (F-02) y el texto fijo de agotado total | Media (respuestas incompletas o falsas posibles en la ruta mas fiable) | Segundo despliegue, despues de R-40; medicion propia. Lectura de codigo 05/12 (7.63): el bloque de alerta con cifras entra en el prompt de la KB en CUALQUIER subtema con producto en contexto (envio, material, tallas), no solo en disponibilidad; la nota de F-02 pide al LLM confirmar la talla habitual; la plantilla de agotado total cubre es/en/fr/de/it y la frase solo es/en/fr. **Implementado en el laboratorio** (7.64, decisiones 1-4 [Y 05/12]); regresion del prompt correcta. **Fase B (7.65): no cumple (a)**: el texto del LLM contradice la frase en un caso (2/2 repeticiones) y en ~47 % de las respuestas sugiere que el producto podria no estar disponible; **decision [Y 05/12]: con frase, solo la frase, sin LLM** (7.66); implementado y medido en el laboratorio. Paquete de despliegue R-40.1 + R-40b listo (7.67); pendiente de ejecutar |
+| R-40b | **F-05 (disponibilidad del producto en contexto: pagina o boton) pasa a usar la frase de stock de R-40** [Y 03/12, opcion A]. Hoy F-05: cifras exactas con umbral 5; con alerta oculta al redactor las tallas con 6 o mas unidades y las agotadas (7.56); bloque de alerta solo en es/en. Conservar la talla habitual de la clienta (F-02) y el texto fijo de agotado total | Media (respuestas incompletas o falsas posibles en la ruta mas fiable) | Segundo despliegue, despues de R-40; medicion propia. Lectura de codigo 05/12 (7.63): el bloque de alerta con cifras entra en el prompt de la KB en CUALQUIER subtema con producto en contexto (envio, material, tallas), no solo en disponibilidad; la nota de F-02 pide al LLM confirmar la talla habitual; la plantilla de agotado total cubre es/en/fr/de/it y la frase solo es/en/fr. **Implementado en el laboratorio** (7.64, decisiones 1-4 [Y 05/12]); regresion del prompt correcta. **Fase B (7.65): no cumple (a)**: el texto del LLM contradice la frase en un caso (2/2 repeticiones) y en ~47 % de las respuestas sugiere que el producto podria no estar disponible; **decision [Y 05/12]: con frase, solo la frase, sin LLM** (7.66); implementado y medido en el laboratorio. **En produccion desde el 05/12: `retail-recommender-00355-775`** (commits `c56ea83`, `b96bc56`, `39c6349`; sin push). Validacion (7.68): 54/54 frases identicas al recalculo con el stock real, 0 cifras, F-05 -1343 ms; F5 sin frase explicado por los logs (7.69): Shopify devolvio 'Throttled' durante el enriquecimiento de colecciones del arranque y el contexto se cacheo 5 min sin inventario (R-49, previo). **Validado y cerrado** (7.69) |
 | R-46 | **Colision de claves en la cache de respuestas personalizadas** [V, lectura de codigo 04/12; H: que el user_id del widget se conserve entre sesiones]. La clave (`DiversityAwareCache._generate_diversity_aware_key`) no usa la pregunta literal sino una "intencion" gruesa (`_extract_semantic_intent`: toda pregunta con "vestido" -> `initial_<categoria>`), mas usuario, numero de turno, productos ya mostrados y mercado. En el turno 1 de una sesion nueva (sin productos mostrados), dos preguntas distintas de la misma categoria comparten clave y la segunda recibe la respuesta (texto y productos) de la primera durante el TTL (300 s) | Media (respuestas y productos de otra pregunta) | R-40 lo evita para las preguntas de stock (no usan esa cache). El caso general queda registrado: medir en produccion cuantas veces ocurre antes de cambiar la clave |
 | R-47 | **La pagina de tallas (KB `product_sizing`) afirma disponibilidad sin mirar el stock** [V, sondas R-40 04/12, X1 antes y despues]: "¿tienen vestidos midi en talla XL?" va a la base de conocimiento y responde "Si, tenemos vestidos midi en talla XL" seguido de la guia de medidas. Ninguna parte del sistema comprobo que haya un vestido midi en XL con stock | Media (afirmacion de stock no verificada) | Registrado 05/12; preexistente (igual antes de R-40). Opciones a evaluar: que el enrutado mande las preguntas "tienen X en talla Y" a productos, o que la reformulacion de esa pagina no afirme existencias |
 | R-48 | **Una pregunta en frances se responde en espanol** [V, sondas R-40 04/12, N3 antes y despues]: "la robe Antonieta rouge est disponible en S ?" recibe todo en espanol (texto del LLM y, desde R-40, la frase de stock, que sigue al idioma detectado). El control en frances (Z5) si sale en frances: la deteccion falla en frases cortas con palabras que tambien son espanolas (la, est, disponible, en) | Baja-media | Registrado 05/12; preexistente. Relacionado con R-20 (puerta que no reconoce el frances) |
+| R-49 | **Tras arrancar una instancia, el contexto del producto puede quedar 5 minutos sin inventario** [V, logs de 00355-775, 05/12]: el enriquecimiento de colecciones del arranque (`PASO 4.6 BG`: 3045 productos, 61 lotes, ~140 s) gasta el presupuesto de la API GraphQL de Shopify (89 avisos 'throttled'). Una peticion de la clienta en ese intervalo recibe 'Throttled' en `get_product_context_by_handle`; el error se atrapa, el contexto se devuelve con `variant_inventory={}` y `ProductContextService` lo guarda 5 min en Redis. F-05 responde entonces como si no hubiera datos ("contacta con soporte") y R-40b no puede escribir la frase. Tambien fallaron 2 consultas de precios (`get_prices_for_products`). Relacionado con R-39 (arranque en frio) | Media (respuestas degradadas tras cada despliegue o arranque) | Registrado 05/12. Opciones: no cachear un contexto sin inventario (o TTL corto); reintentar ante 'Throttled'; en R-40b, si el contexto no trae inventario, usar la consulta de stock de R-40 (`fetch_products_stock`, con su cache de 120 s) (R-40c); que el enriquecimiento del arranque deje margen a las peticiones de clientes |
 | R-26 | **El servicio de embeddings usa un modelo que Liquid marca como obsoleto**: `LiquidAI/LFM2-ColBERT-350M` (`colbert_retriever.py` L27); sucesor `LFM2.5-ColBERT-350M` [V, liquid.ai/models]. Los pesos se descargan al construir la imagen (Dockerfile L58) y en ejecucion no hay descarga: no afecta al servicio actual [V]. La proxima construccion de la imagen depende de que Hugging Face siga sirviendo los pesos obsoletos [H] | Baja | Registrado. "Retirar el codigo LFM" (R-8) no incluye esta parte: la fase C de ColBERT esta activa (`LFM_COLBERT_ENABLED=true`) |
 
 Observaciones:
@@ -3131,6 +3132,112 @@ equipo.
 - opcion 3: `PRODUCT_STOCK_ANSWERS_ENABLED=false` (R-40 entero; R-40.1 no tiene interruptor propio, es una correccion
   de R-40).
 
+### 7.68 R-40.1 + R-40b: despliegue y validacion en produccion (05/12, ejecutado por Yasmani 02:59-03:17) [V]
+
+**Despliegue**:
+- `r401b_1`:
+  - etapa A con 566 pruebas en verde -> commit `c56ea83` (R-40.1);
+  - etapa B con 594 pruebas en verde -> commit `b96bc56` (R-40b);
+  - commit `39c6349` (DCT).
+- `r401b_2`: imagen `39c6349`, digest `sha256:c491edd4876b…`; revision **`retail-recommender-00355-775`** con el 100 % del
+  trafico.
+- `r401b_3`:
+  - digest desplegado = construido;
+  - 61 variables (11 secretas), `CONTEXT_STOCK_SENTENCE_ENABLED=true`;
+  - base de conocimiento es/en/fr HTTP 200;
+  - 0 lineas ERROR.
+- El calentamiento de la linea base tardo 113,6 s (servicio dormido, R-39).
+
+**Sondas**: 84 peticiones antes y 84 despues, 0 errores. Hashes `sondas_r401b_antes.jsonl` `48cee3d8…` y
+`sondas_r401b_despues.jsonl` `3c78e73e…`.
+
+**Verdad contra Shopify** (`verificacion_lab/`, stock leido con el MCP el 05/12 ~03:25, 47 productos):
+- 57 frases recalculadas con el codigo desplegado: 42 de la rama de productos y 15 de F-05.
+- **54 identicas** caracter a caracter.
+- Las 3 distintas son F5 (abajo): produccion no puso frase.
+- 0 frases sobre un producto equivocado ("nombrado" siempre con el nombre y el color preguntados).
+- 0 sugerencias del boton con el producto preguntado entre los mostrados.
+
+**R-40.1** (resolucion por sonda, antes | despues):
+| Sonda | Antes | Despues |
+|---|---|---|
+| T1 | nombrado x2 ("Enterito ... Caro Lentejuelas Negro: agotado"), boton x1 | boton x3 |
+| M1 turno 2 | nombrado x2, boton x1 | boton x3 |
+| N4 | categoria x3 ("Ninguno de los productos que te muestro tiene la talla S") | boton x3 |
+| Resto (N1-N3, N5, C1, C2, B1, K1, K2, P1) | | sin cambios |
+
+- T1, antes: rondas 1 y 3 sobre otro producto ("Enterito ... Caro Lentejuelas Negro", "Modelador ... Short Negro").
+- M1, antes:
+  - ronda 1: correcta. La busqueda mostro un "Vestido Corto de Fiesta Kika Rosado Intenso", y con esos mismos
+    productos R-40.1 da la misma respuesta [V, recalculo].
+  - ronda 3: sobre otros productos rosados ("Antonella Palo Rosa", "Lola Multi Pink"); con esos productos R-40.1 da el
+    boton [V].
+- M1, despues: la busqueda no mostro ningun Kika rosado, asi que el boton es lo correcto.
+- Controles 18/18 sin frase.
+- Preguntas de stock servidas desde la cache de respuestas: 0.
+- Latencia de las preguntas de stock (mediana, rondas 2-3): 2334 -> 2290 ms (-44 ms).
+
+**R-40b** (ruta F-05, 15 respuestas despues):
+- 12 son SOLO la frase: F1-F4 en las 3 rondas, en es/en/fr y con el Colomba ("tallas disponibles: L (quedan pocas);
+  agotadas: S, M y XL"). Las 12 son identicas al recalculo.
+- Latencia: mediana 2361 -> 1018 ms (**-1343 ms**). En la ronda 1 hubo hasta 2164 ms (sin cache).
+- Cifras de unidades: antes en 15 de 15 respuestas, despues en 0.
+- G1 (material, decision 2): antes 2 de 3 con cifras, despues 0.
+- A1 (agotado total, decision 4): la misma plantilla antes y despues.
+- **F5 (Kika rojo, "¿en que tallas esta disponible?", las 3 rondas): sin frase.**
+  - El LLM respondio "esta disponible segun el stock actual ... no contamos con la informacion especifica de tallas
+    ... contacta con soporte". Es la respuesta del bloque "sin datos de inventario" de F-05, que R-40b deja como
+    antes.
+  - Antes del despliegue la misma sonda decia "la talla M solo tiene 4 unidades": el contexto si traia el
+    inventario.
+  - En el laboratorio, el codigo desplegado con el inventario real (S 0, M 4, L 0) da "Mini Vestido Kika Rojo:
+    tallas disponibles: M; agotadas: S y L."
+  - Hipotesis [H]: el contexto del producto (`ProductContextService`, cache Redis 5 min por handle) se guardo con
+    `variant_inventory={}` porque fallo la consulta GraphQL de inventario. `get_product_context_by_handle` atrapa el
+    error, devuelve el contexto sin inventario y se cachea igual. Las 3 rondas caben en esos 5 minutos.
+  - K1, con el mismo producto por la rama de productos, si tuvo stock: usa su propia consulta (cache de stock de
+    R-40, 120 s).
+  - Comprobacion pedida: `r401b_4_logs.ps1` guarda los logs de la revision para buscar el error de GraphQL.
+- Logs: `context_stock_answer` 12 (= F1-F4 x3); `product_stock_answer` 44; `r40_stock` 0.
+  - "R-40b: stock alert block not added" dio 0 aunque G1 perdio las cifras. La busqueda leia `jsonPayload.message`
+    y `textPayload` [H: la linea esta en otro campo]; los logs completos lo aclararan.
+
+**Pendiente**: confirmar la causa de F5 con los logs. Si se confirma, es un defecto previo de F-05 (un fallo
+puntual de Shopify deja 5 minutos sin inventario), no de R-40b.
+- Mejora posible (R-40c): si el contexto no trae inventario, usar la consulta de stock de R-40
+  (`fetch_products_stock`), que ya existe y tiene su cache.
+- Sin push hasta cerrar F5.
+
+### 7.69 R-40.1 + R-40b: F5 explicado y cierre (05/12) [V]
+
+**Logs de la revision** (`r401b_4_logs.ps1`; `logs_00355_775.tsv`, 11 974 lineas, sha256 `351ff0a7…`):
+- 03:11:21-03:13:41 (hora local): el arranque lanza en segundo plano el enriquecimiento de colecciones (`PASO 4.6 BG`,
+  3045 productos, 61 lotes, 140 s). Produce 89 avisos "throttled" de Shopify.
+- 03:12:31, sonda K1 ronda 1, primera peticion con el Kika rojo:
+  - `[get_product_context_by_handle] GraphQL errors product_id=9978665795893: ['Throttled']`;
+  - acto seguido, `OK: ... stock_alert=None inventory_variants=[]`;
+  - el contexto se guarda en la cache de 5 min.
+- 03:12:55, 03:13:55 y ~03:14:55, F5 rondas 1-3: `F-05 availability_context_block built (... no_data=True)`. Las tres
+  leen ese contexto cacheado (dentro de los 5 minutos). Por eso no hay frase y el LLM dice "contacta con soporte".
+- K1 si tuvo la frase: la rama de productos usa su propia consulta de stock (R-40), que no fallo.
+- Conclusion: F5 no es un defecto de R-40b. R-40b hace lo previsto cuando no hay inventario (como antes). La causa es
+  previa: R-49.
+- Otros: 2 consultas de precios tambien recibieron "Throttled" (03:12:46 y 03:12:49).
+
+**Lineas de log que la validacion no conto**: en el fichero completo hay 3 "R-40b: stock alert block not added
+(sub_intent=product_material)" (G1 x3, decision 2 [V]) y 42 `product_stock_answer` (= las 42 frases de la rama de
+productos). La lectura de `r401b_3` con limite no las encontro [H: el limite y el orden de lectura].
+
+**Resultado**:
+- R-40.1 cumple: 0 frases sobre otro producto; T1, M1 y N4 pasan a la sugerencia del boton cuando el producto no se
+  mostro.
+- R-40b cumple en todas las respuestas con inventario: 12 de 12 son solo la frase, identicas al recalculo con el stock
+  real; 0 cifras; -1343 ms.
+- Controles, cache y latencia: correctos.
+- **Cerrado**; Yasmani puede hacer push de `c56ea83`, `b96bc56` y `39c6349`.
+
+**Siguiente** (orden [Y]): R-41 (respuestas combinadas). R-49 y la posible R-40c, en el backlog.
+
 ## 8. Lecciones
 
 - **Un respaldo que pasa a principal necesita la evaluacion del principal**: GPT-4o-mini se eligio como respaldo
@@ -3293,3 +3400,6 @@ equipo.
 - **En PowerShell, lo que una funcion escribe es lo que devuelve**: una funcion que escribe "copiado y verificado" y
   despues `return $null` devuelve el mensaje, no `$null`. Probar los scripts de despliegue en un repo simulado antes
   de entregarlos encontro este fallo, que habria parado un despliegue correcto.
+- **Un fallo atrapado y cacheado dura mas que el fallo**: Shopify limito las peticiones durante unos segundos, pero el
+  contexto sin inventario se sirvio 5 minutos. Atrapar un error para no romper la respuesta es correcto; guardar en
+  cache el resultado incompleto convierte un fallo puntual en uno prolongado.
