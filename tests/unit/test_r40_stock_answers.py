@@ -796,3 +796,65 @@ class TestResponseCacheSkip:
         assert "cached_personalization = None if _r40_stock_question else await personalization_cache.get_cached_personalization(" in src
         write = src[src.index("if _r40_stock_question:"):][:400]
         assert "personalization cache skipped" in write and "else:" in write and "cache_personalization_response" in write
+
+
+# ─── R-40.1: un nombre que no esta entre lo mostrado no se resuelve por el color (DCT 7.62-7.63) ──────────
+class TestR401UnknownNameOutsideCategory:
+    """
+    Casos reales de produccion (sondas R-40 del 04/12, revision 00354-snc). Con el codigo de 60df8b6, las 4 frases
+    hablaban de OTRO producto: el nombre ("Emma", "Kika") no estaba entre lo mostrado, pero iba junto a un estilo
+    ("midi") o a un color ("rosado"), y la regla de nombre desconocido solo miraba las categorias. Estas pruebas
+    fallan con ese codigo y pasan con R-40.1.
+    """
+
+    @staticmethod
+    def _p(pid, title):
+        return Product(pid, title)
+
+    def test_t1_midi_emma_negro_no_shown(self):
+        # Sonda T1, ronda 1: se mostraron estos 8; ninguno es el Emma negro
+        shown = [self._p("1", "Calzón Bikini Reductor Alto con Mallas en los costados Beige"),
+                 self._p("2", "Vestido Largo de Fiesta Lucía un Hombro Mocha"),
+                 self._p("3", "Enterito Largo de Fiesta Inés Azul Oscuro"),
+                 self._p("4", "VESTIDO CORTO GENESIS IVORY"),
+                 self._p("5", "CLUTCH LEONOR PLATEADO"),
+                 self._p("6", "CHOCKER DOBLE SARA DORADO"),
+                 self._p("7", "Conjunto Top y Pantalón de Fiesta Alicia Lentejuelas Negro"),
+                 self._p("8", "COLALESS ANASTASIA NEGRO")]
+        r = resolve_products("¿qué tallas tiene el midi Emma negro?", None, shown)
+        assert r.kind == "boton" and r.products == ()
+
+    def test_m1_kika_rosado_from_memory_no_kika_shown(self):
+        # Sonda M1, ronda 1, turno 2: ningun Kika entre lo mostrado (turno 2 + turno 1); si un "Hot Pink"
+        now = [self._p("1", "Vestido Largo de Fiesta Emily Champagne"),
+               self._p("2", "VESTIDO DE FIESTA LARGO JOSE UN HOMBRO HOT PINK")]
+        before = [self._p("3", "Vestido Largo de Fiesta Lucía un Hombro Mocha"),
+                  self._p("4", "MINI VESTIDO PÍA UN HOMBRO CORAL")]
+        r = resolve_products("¿el Kika rosado lo tienen en M?", None, now, before)
+        assert r.kind == "boton"
+
+    @pytest.mark.parametrize("query", ["¿tienen el Emma en S?", "do you have the Emma in S?", "vous avez le Emma en S ?"])
+    def test_bare_name_with_article_not_shown(self, query):
+        shown = [self._p("1", "MINI VESTIDO KIKA NEGRO"), self._p("2", "Vestido Largo de Fiesta Maite Negro")]
+        assert resolve_products(query, None, shown).kind == "boton"
+
+    def test_same_questions_resolve_when_the_product_is_shown(self):
+        # Gemelos positivos: con el producto entre lo mostrado, se identifica
+        emma = self._p("9", "MIDI VESTIDO EMMA NEGRO")
+        kika_ro = self._p("8", "MINI VESTIDO KIKA ROSADO")
+        others = [self._p("1", "MINI VESTIDO KIKA NEGRO"), self._p("2", "Vestido Largo de Fiesta Maite Negro")]
+        assert resolve_products("¿qué tallas tiene el midi Emma negro?", None, others + [emma]).products == (emma,)
+        assert resolve_products("¿tienen el Emma en S?", None, [emma] + others).products == (emma,)
+        assert resolve_products("¿el Kika rosado lo tienen en M?", None, others + [kika_ro]).products == (kika_ro,)
+
+    @pytest.mark.parametrize("query, expected", [
+        ("¿el rojo también lo tienen en M?", "nombrado"),           # adverbio: no es un nombre
+        ("do you also have the red one in M?", "nombrado"),
+        ("¿tienen vestidos rojo intenso en M?", "categoria"),        # pregunta de categoria: no se toca
+        ("vestidos de fiesta en tonos verdes talla M", "categoria"),
+        ("des boucles d'oreilles dorées disponibles ?", "categoria"),
+    ])
+    def test_rule_does_not_fire_on_descriptions(self, query, expected):
+        shown = [self._p("1", "Vestido Largo de Fiesta Antonieta Rojo"), self._p("2", "Vestido Largo de Fiesta Maite Negro"),
+                 self._p("3", "Vestido De Fiesta Midi Ileana Verde"), self._p("4", "Aros Becca Dorado")]
+        assert resolve_products(query, None, shown).kind == expected

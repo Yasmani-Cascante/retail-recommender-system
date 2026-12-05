@@ -20,6 +20,8 @@ Dos piezas, ambas PURAS (sin red, sin estado; se prueban con tests unitarios):
           - mas de 3 y la pregunta apunta a UNO ("el rojo")       -> sugerencia del boton
           - mas de 3 y la pregunta es de categoria                -> categoria
           - 0 coincidencias con un nombre o una referencia concreta -> sugerencia del boton
+          - un nombre que no esta en ningun titulo mostrado ("el midi Emma negro", "el Kika rosado", "el Emma")
+            -> sugerencia del boton, aunque el color coincida con algun producto (R-40.1, DCT 7.62-7.63)
      3. sin producto concreto: pregunta de categoria ("vestidos rojos en M") -> la talla en lo que se muestra
         ahora; referencia concreta que no se encuentra ("el abrigo beige", "lo tienen en M") -> sugerencia
         del boton (D1, propuesta de Yasmani 04/12)
@@ -118,7 +120,11 @@ vende traen trae llegan llega viene vienen esta estan estara sera puedo puede pu
 disponible disponibles disponibilidad stock existencias agotado agotada agotados agotadas
 talla tallas talle talles numero numeros numeracion size sizes taille tailles pointure pointures
 available availability left sold out instock still avez-vous existe existen
-""".split())
+tambien todavia aun ahora hoy mismo misma otro otra otros otras ya entonces porfa favor hola gracias
+also too yet now today same other another please hi thanks aussi encore maintenant aujourd hui meme autre
+autres svp merci bonjour
+tono tonos tone tones ton tons color colores colour colours couleur couleurs
+""".split())   # R-40.1: adverbios y cortesia (es/en/fr). Sin ellos, "¿el rojo tambien en M?" pareceria un nombre
 
 # Adjetivos frecuentes: no cuentan como "nombre desconocido" junto a una categoria ("vestido elegante").
 COMMON_ADJECTIVES = set("""
@@ -203,19 +209,46 @@ def is_specific_reference(query: str, name_tokens: Iterable[str] = ()) -> bool:
     return False
 
 
-def _unknown_name_next_to_category(query_tokens: List[str], title_vocab: set) -> bool:
+_ARTICLES = {"el", "la", "the", "le", "l"}   # articulos definidos (sin demostrativos: "that looks", "esta disponible")
+
+
+def _unknown_name_in_reference(query_tokens: List[str], title_vocab: set, specific: bool) -> bool:
     """
-    "vestido Olivia", "zapato Palma", "the Olivia dress": una palabra que no esta en ningun titulo mostrado,
-    pegada a una categoria, y que no es un adjetivo comun, color, estilo, talla ni palabra generica.
-    Indica que la clienta nombra un modelo que no tenemos entre lo mostrado.
+    ¿La clienta nombra un modelo que NO esta entre los productos mostrados?
+
+    Una palabra "desconocida" (no esta en ningun titulo mostrado y no es generica, color, estilo, categoria,
+    adjetivo comun, material ni talla) cuenta como nombre de modelo si aparece:
+      1. pegada a una categoria, en cualquier pregunta: "vestido Olivia", "the Olivia dress", "zapato Palma"
+         (la regla original de R-40)
+      2. pegada a un estilo o a un color, SOLO si la pregunta apunta a un producto (`specific`):
+         "el midi Emma negro" (sonda T1), "el Kika rosado" (sonda M1)                       (R-40.1)
+         En una pregunta de categoria ("vestidos de fiesta en tonos verdes", "boucles d'oreilles dorees")
+         una palabra junto a un color es una descripcion, no un nombre: por eso se exige `specific`.
+      3. justo despues de un articulo definido (1-2 palabras, antes de "talla/size"): "¿tienen el Emma en S?"
+                                                                                               (R-40.1)
+    En esos casos la respuesta correcta es la sugerencia del boton: si se buscara por color o se respondiera
+    con una frase de categoria, la frase hablaria de OTRO producto (DCT 7.62: "Alicia Lentejuelas Negro:
+    agotado" ante "el midi Emma negro").
     """
     def unknown(w: str) -> bool:
         return (len(w) >= 3 and w not in title_vocab and w not in GENERIC and w not in COLORS and w not in STYLES
                 and w not in CATEGORIES and w not in COMMON_ADJECTIVES and not _SIZE_TOKEN_RE.match(w))
+
+    n = len(query_tokens)
     for i, tok in enumerate(query_tokens):
-        if tok in CATEGORIES:
-            for j in (i - 1, i + 1):
-                if 0 <= j < len(query_tokens) and unknown(query_tokens[j]):
+        neighbours = [query_tokens[j] for j in (i - 1, i + 1) if 0 <= j < n]
+        # 1. junto a una categoria (cualquier pregunta)
+        if tok in CATEGORIES and any(unknown(w) for w in neighbours):
+            return True
+        # 2. junto a un estilo o un color (solo si la pregunta apunta a un producto)
+        if specific and (tok in STYLES or tok in COLORS) and any(unknown(w) for w in neighbours):
+            return True
+        # 3. despues de un articulo definido
+        if tok in _ARTICLES:
+            for nxt in query_tokens[i + 1:i + 3]:
+                if nxt in ("talla", "size", "taille", "pointure", "numero"):
+                    break
+                if unknown(nxt):
                     return True
     return False
 
@@ -262,7 +295,9 @@ def resolve_products(
         # "el Kika", "el rojo": articulo + nombre de modelo o color tambien apunta a UN producto
         specific = is_specific_reference(query, model_tokens | {t for t in q_tokens if t in COLORS})
 
-        if not model_tokens and _unknown_name_next_to_category(q_tokens, title_vocab):
+        # R-40.1: un nombre de modelo que no esta entre lo mostrado -> boton. Va ANTES del filtro por color:
+        # si no, "el Kika rosado" (Kika no mostrado) elegia cualquier producto rosado mostrado.
+        if not model_tokens and _unknown_name_in_reference(q_tokens, title_vocab, specific):
             return Resolution("boton", (), "nombre de modelo no encontrado entre lo mostrado")
 
         if model_tokens or (specific and q_colors):
