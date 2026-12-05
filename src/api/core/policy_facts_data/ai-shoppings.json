@@ -1,0 +1,442 @@
+{
+ "store": "ai-shoppings",
+ "schema": "policy_facts/1",
+ "notes": "R-41 opcion 2 (DCT 7.76): ficha de politica de la tienda demo, escrita a mano en el laboratorio (05/12/2026) desde las paginas que sirve la base de conocimiento y verificada con policy_facts.verify_ficha. page_title: titulo de la pagina en Shopify (traducciones Translate & Adapt leidas el 05/12). Si la tienda cambia una pagina, su sha256 deja de coincidir y la respuesta solo nombra la pagina, sin datos, hasta que se actualice esta ficha.",
+ "fichas": [
+  {
+   "schema": "policy_facts/1",
+   "store": "ai-shoppings",
+   "page": "policy_shipping",
+   "lang": "es",
+   "source_content_sha256": "d876164b14389d54a0348d9e32c8cbe0c8958a15aa210600a290b274b8fd38a1",
+   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]",
+   "currency": {
+    "value": "USD",
+    "evidence": "Envío GRATIS en compras mayores a $50 USD"
+   },
+   "free_shipping_min_order": {
+    "value": "50",
+    "evidence": "Envío GRATIS en compras mayores a $50 USD"
+   },
+   "methods": [
+    {
+     "name": {
+      "value": "estándar",
+      "evidence": "Envío estándar: 5-7 días hábiles"
+     },
+     "business_days": {
+      "value": "5-7",
+      "evidence": "Envío estándar: 5-7 días hábiles"
+     },
+     "cost": {
+      "value": "5.99",
+      "evidence": "Envío estándar: $5.99 USD"
+     }
+    },
+    {
+     "name": {
+      "value": "express",
+      "evidence": "Envío express: 2-3 días hábiles"
+     },
+     "business_days": {
+      "value": "2-3",
+      "evidence": "Envío express: 2-3 días hábiles"
+     },
+     "cost": {
+      "value": "12.99",
+      "evidence": "Envío express: $12.99 USD"
+     }
+    },
+    {
+     "name": {
+      "value": "prioritario",
+      "evidence": "Envío prioritario: 1-2 días hábiles"
+     },
+     "business_days": {
+      "value": "1-2",
+      "evidence": "Envío prioritario: 1-2 días hábiles"
+     },
+     "cost": {
+      "value": "19.99",
+      "evidence": "Envío prioritario: $19.99 USD"
+     }
+    }
+   ],
+   "zones": [
+    {
+     "name": {
+      "value": "Estados Unidos",
+      "evidence": "Estados Unidos (todos los estados)"
+     },
+     "detail": {
+      "value": "todos los estados",
+      "evidence": "Estados Unidos (todos los estados)"
+     }
+    },
+    {
+     "name": {
+      "value": "España",
+      "evidence": "España (península y Baleares)"
+     },
+     "detail": {
+      "value": "península y Baleares",
+      "evidence": "España (península y Baleares)"
+     }
+    },
+    {
+     "name": {
+      "value": "México",
+      "evidence": "México (todo el territorio)"
+     },
+     "detail": {
+      "value": "todo el territorio",
+      "evidence": "México (todo el territorio)"
+     }
+    },
+    {
+     "name": {
+      "value": "América Latina",
+      "evidence": "América Latina (consultar disponibilidad)"
+     },
+     "detail": {
+      "value": "consultar disponibilidad",
+      "evidence": "América Latina (consultar disponibilidad)"
+     }
+    }
+   ],
+   "tracking_email_with_estimated_date": {
+    "value": true,
+    "evidence": "Fecha estimada de entrega"
+   },
+   "page_title": "¿Cómo funcionan los envíos?",
+   "page_handle": "como-funcionan-los-envios"
+  },
+  {
+   "schema": "policy_facts/1",
+   "store": "ai-shoppings",
+   "page": "policy_shipping",
+   "lang": "en",
+   "source_content_sha256": "fdc4829b37d24fd0ded34e7f5a91829511f2fcda905bb9bc2cfb8cfb310dc0c1",
+   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]",
+   "currency": {
+    "value": "USD",
+    "evidence": "FREE shipping on orders over $50 USD"
+   },
+   "free_shipping_min_order": {
+    "value": "50",
+    "evidence": "FREE shipping on orders over $50 USD"
+   },
+   "methods": [
+    {
+     "name": {
+      "value": "standard",
+      "evidence": "Standard shipping: 5-7 business days"
+     },
+     "business_days": {
+      "value": "5-7",
+      "evidence": "Standard shipping: 5-7 business days"
+     },
+     "cost": {
+      "value": "5.99",
+      "evidence": "Standard shipping: $5.99 USD"
+     }
+    },
+    {
+     "name": {
+      "value": "express",
+      "evidence": "Express shipping: 2-3 business days"
+     },
+     "business_days": {
+      "value": "2-3",
+      "evidence": "Express shipping: 2-3 business days"
+     },
+     "cost": {
+      "value": "12.99",
+      "evidence": "Express shipping: $12.99 USD"
+     }
+    },
+    {
+     "name": {
+      "value": "priority",
+      "evidence": "Priority shipping: 1-2 business days"
+     },
+     "business_days": {
+      "value": "1-2",
+      "evidence": "Priority shipping: 1-2 business days"
+     },
+     "cost": {
+      "value": "19.99",
+      "evidence": "Priority shipping: $19.99 USD"
+     }
+    }
+   ],
+   "zones": [
+    {
+     "name": {
+      "value": "United States",
+      "evidence": "United States (all states)"
+     },
+     "detail": {
+      "value": "all states",
+      "evidence": "United States (all states)"
+     }
+    },
+    {
+     "name": {
+      "value": "Spain",
+      "evidence": "Spain (peninsula and Balearic Islands)"
+     },
+     "detail": {
+      "value": "peninsula and Balearic Islands",
+      "evidence": "Spain (peninsula and Balearic Islands)"
+     }
+    },
+    {
+     "name": {
+      "value": "Mexico",
+      "evidence": "Mexico (entire territory)"
+     },
+     "detail": {
+      "value": "entire territory",
+      "evidence": "Mexico (entire territory)"
+     }
+    },
+    {
+     "name": {
+      "value": "Latin America",
+      "evidence": "Latin America (check availability)"
+     },
+     "detail": {
+      "value": "check availability",
+      "evidence": "Latin America (check availability)"
+     }
+    }
+   ],
+   "tracking_email_with_estimated_date": {
+    "value": true,
+    "evidence": "Estimated delivery date"
+   },
+   "page_title": "How do shipments work?",
+   "page_handle": "como-funcionan-los-envios"
+  },
+  {
+   "schema": "policy_facts/1",
+   "store": "ai-shoppings",
+   "page": "policy_shipping",
+   "lang": "fr",
+   "source_content_sha256": "670e9da50f56486f5276e51f936609ed8dd58afb1d4d63029efd583f8e225315",
+   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]",
+   "currency": {
+    "value": "USD",
+    "evidence": "Livraison GRATUITE pour les achats supérieurs à 50 USD"
+   },
+   "free_shipping_min_order": {
+    "value": "50",
+    "evidence": "Livraison GRATUITE pour les achats supérieurs à 50 USD"
+   },
+   "methods": [
+    {
+     "name": {
+      "value": "standard",
+      "evidence": "Livraison standard : 5-7 jours ouvrables"
+     },
+     "business_days": {
+      "value": "5-7",
+      "evidence": "Livraison standard : 5-7 jours ouvrables"
+     },
+     "cost": {
+      "value": "5,99",
+      "evidence": "Livraison standard : 5,99 USD"
+     }
+    },
+    {
+     "name": {
+      "value": "express",
+      "evidence": "Livraison express : 2-3 jours ouvrables"
+     },
+     "business_days": {
+      "value": "2-3",
+      "evidence": "Livraison express : 2-3 jours ouvrables"
+     },
+     "cost": {
+      "value": "12,99",
+      "evidence": "Livraison express : 12,99 USD"
+     }
+    },
+    {
+     "name": {
+      "value": "prioritaire",
+      "evidence": "Livraison prioritaire : 1-2 jours ouvrables"
+     },
+     "business_days": {
+      "value": "1-2",
+      "evidence": "Livraison prioritaire : 1-2 jours ouvrables"
+     },
+     "cost": {
+      "value": "19,99",
+      "evidence": "Livraison prioritaire : 19,99 USD"
+     }
+    }
+   ],
+   "zones": [
+    {
+     "name": {
+      "value": "États-Unis",
+      "evidence": "États-Unis (tous les États)"
+     },
+     "detail": {
+      "value": "tous les États",
+      "evidence": "États-Unis (tous les États)"
+     }
+    },
+    {
+     "name": {
+      "value": "Espagne",
+      "evidence": "Espagne (péninsule et îles Baléares)"
+     },
+     "detail": {
+      "value": "péninsule et îles Baléares",
+      "evidence": "Espagne (péninsule et îles Baléares)"
+     }
+    },
+    {
+     "name": {
+      "value": "Mexique",
+      "evidence": "Mexique (tout le territoire)"
+     },
+     "detail": {
+      "value": "tout le territoire",
+      "evidence": "Mexique (tout le territoire)"
+     }
+    },
+    {
+     "name": {
+      "value": "Amérique latine",
+      "evidence": "Amérique latine (consulter la disponibilité)"
+     },
+     "detail": {
+      "value": "consulter la disponibilité",
+      "evidence": "Amérique latine (consulter la disponibilité)"
+     }
+    }
+   ],
+   "tracking_email_with_estimated_date": {
+    "value": true,
+    "evidence": "Date de livraison estimée"
+   },
+   "page_title": "Comment fonctionnent les envois ?",
+   "page_handle": "como-funcionan-los-envios"
+  },
+  {
+   "schema": "policy_facts/1",
+   "store": "ai-shoppings",
+   "page": "policy_return",
+   "lang": "es",
+   "source_content_sha256": "886d6d160d27cd4e065d6e2a2077f31976d735b86e631e5396f30d1364e466ec",
+   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]",
+   "return_window_days": {
+    "value": "30",
+    "evidence": "Contacta nuestro servicio al cliente dentro de 30 días"
+   },
+   "requires_order_number": {
+    "value": true,
+    "evidence": "Proporciona tu número de orden"
+   },
+   "original_packaging": {
+    "value": true,
+    "evidence": "Empaca el producto en su empaque original"
+   },
+   "prepaid_return_label": {
+    "value": true,
+    "evidence": "Usa la etiqueta de devolución prepagada"
+   },
+   "refund_processing_business_days": {
+    "value": "5-7",
+    "evidence": "Tiempo de procesamiento: 5-7 días hábiles"
+   },
+   "refund_to": {
+    "value": "A tu método de pago original",
+    "evidence": "Reembolso: A tu método de pago original"
+   },
+   "return_cost": null,
+   "exchanges": null,
+   "in_store_or_dropoff_returns": null,
+   "page_title": "¿Cómo devolver un producto?",
+   "page_handle": "como-devolver-un-producto"
+  },
+  {
+   "schema": "policy_facts/1",
+   "store": "ai-shoppings",
+   "page": "policy_return",
+   "lang": "en",
+   "source_content_sha256": "5381c9d4ded96b5d87642e1d74e7062f78b4bcbff6710db57f5b5a42836cb9ab",
+   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]",
+   "return_window_days": {
+    "value": "30",
+    "evidence": "Contact our customer service within 30 days"
+   },
+   "requires_order_number": {
+    "value": true,
+    "evidence": "Provide your order number"
+   },
+   "original_packaging": {
+    "value": true,
+    "evidence": "Pack the product in its original packaging"
+   },
+   "prepaid_return_label": {
+    "value": true,
+    "evidence": "Use the prepaid return label"
+   },
+   "refund_processing_business_days": {
+    "value": "5-7",
+    "evidence": "Processing time: 5-7 business days"
+   },
+   "refund_to": {
+    "value": "To your original payment method",
+    "evidence": "Refund: To your original payment method"
+   },
+   "return_cost": null,
+   "exchanges": null,
+   "in_store_or_dropoff_returns": null,
+   "page_title": "How to return a product?",
+   "page_handle": "como-devolver-un-producto"
+  },
+  {
+   "schema": "policy_facts/1",
+   "store": "ai-shoppings",
+   "page": "policy_return",
+   "lang": "fr",
+   "source_content_sha256": "03b96175b14453cc3f896b7691f908b1d4a14c0f6526fbde84ca75b9b2ad0648",
+   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]",
+   "return_window_days": {
+    "value": "30",
+    "evidence": "Contactez notre service client dans les 30 jours"
+   },
+   "requires_order_number": {
+    "value": true,
+    "evidence": "Indiquez votre numéro de commande"
+   },
+   "original_packaging": {
+    "value": true,
+    "evidence": "Emballez le produit dans son emballage d'origine"
+   },
+   "prepaid_return_label": {
+    "value": true,
+    "evidence": "Utilisez l'étiquette de retour prépayée"
+   },
+   "refund_processing_business_days": {
+    "value": "5 à 7",
+    "evidence": "Délai de traitement : 5 à 7 jours ouvrables"
+   },
+   "refund_to": {
+    "value": "Sur votre mode de paiement original",
+    "evidence": "Remboursement : Sur votre mode de paiement original"
+   },
+   "return_cost": null,
+   "exchanges": null,
+   "in_store_or_dropoff_returns": null,
+   "page_title": "Comment retourner un produit ?",
+   "page_handle": "como-devolver-un-producto"
+  }
+ ]
+}

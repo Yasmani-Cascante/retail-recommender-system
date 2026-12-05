@@ -127,6 +127,7 @@ class TestUseConfigDefaultsAreTodaysValues:
             claude_config.get_product_redactor_llm_config()["use"],
             claude_config.get_visual_search_message_llm_config()["use"],
             claude_config.get_intent_router_llm_config()["use"],
+            claude_config.get_policy_classifier_llm_config()["use"],   # R-41
         }
         assert uses == set(LLM_ROUTES_BY_USE)
 

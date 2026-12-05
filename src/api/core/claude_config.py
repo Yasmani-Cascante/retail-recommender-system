@@ -259,6 +259,25 @@ def get_intent_router_llm_config() -> Dict[str, Any]:
     )
 
 
+def get_policy_classifier_llm_config() -> Dict[str, Any]:
+    """
+    Clasificador de condiciones de politica (combined_policy_answer.classify_policy_topics, R-41, 05/12/2026).
+
+    Valores medidos en el laboratorio (DCT_Fidelidad_Reformulacion_KB_23112026.md, 7.73-7.83):
+      - temperatura 0: las dos repeticiones de cada medicion dieron los mismos temas;
+      - max_tokens 40: la respuesta es un JSON de una linea ({"topics": [...]}, como mucho cuatro etiquetas).
+    El modelo sale de POLICY_CLASSIFIER_LLM_MODEL (env-vars.yaml: openai/gpt-4.1-mini, el medido). Sin la variable
+    se usaria el modelo por defecto del codigo, el log lo diria (model_source=default) y la medicion no aplicaria.
+    """
+    return _build_use_config(
+        use='policy_classifier',
+        env_var_name='POLICY_CLASSIFIER_LLM_MODEL',
+        max_tokens=40,
+        temperature=0.0,
+        description='R-41: temas de politica (envio, plazo, destino, devoluciones) en una busqueda de productos',
+    )
+
+
 def get_openrouter_warmup_models() -> List[str]:
     """
     Modelos a calentar al arrancar (main_unified_redis.py, _warmup_gpt4o_mini_connection).

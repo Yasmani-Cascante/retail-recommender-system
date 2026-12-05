@@ -918,6 +918,15 @@ async def get_mcp_conversation_recommendations(
             logger.error(f"❌ Intent Detection error: {e} - falling back to products", exc_info=True)
 
 
+        # R-41 (respuestas combinadas: productos + un parrafo de la politica de la tienda), 05/12/2026.
+        # El clasificador de condiciones de politica ("con envio gratis", "que pueda devolver", "para el viernes")
+        # se LANZA aqui, al empezar la ruta de productos: las respuestas de la base de conocimiento y los saludos ya
+        # salieron en la FASE 1.5. Corre en PARALELO con la busqueda y la personalizacion; se espera en la
+        # FINALIZACION. Con COMBINED_POLICY_ANSWERS_ENABLED apagado (o un idioma sin plantillas) devuelve None y
+        # nada cambia. Nunca lanza excepciones. Diseno y mediciones: DCT 7.70-7.84.
+        from src.api.core.combined_policy_answer import start_policy_classification
+        _r41_policy_task = start_policy_classification(conversation_query, language)
+
         # ===== FASE 2: CREAR FUNCIONES WRAPPER PARA PARALLEL PROCESSING =====
         
         # ✅ CRITICAL FIX: Refresh context BEFORE parallel processing to ensure latest state
@@ -4294,6 +4303,20 @@ async def get_mcp_conversation_recommendations(
             except Exception as e:
                 logger.warning(f"⚠️ Market adaptation error: {e}")
                 final_response["metadata"]["market_adaptation_error"] = str(e)[:100]
+
+        # R-41: el parrafo de politica va DESPUES de los productos. Se anade AQUI, despues de la cache de respuestas
+        # personalizadas: lo que se cachea nunca lo lleva (la clave de esa cache es una intencion gruesa y "vestido
+        # con envio gratis" y "vestido rojo" la comparten), y se aplica igual en todos los caminos (cache, respuesta
+        # nueva, tiempo agotado). Lo escribe el CODIGO con la ficha de politica de la tienda, nunca un LLM.
+        from src.api.core.combined_policy_answer import append_policy_paragraph, finish_policy_answer
+        _r41_policy = await finish_policy_answer(_r41_policy_task, conversation_query, language)
+        if _r41_policy is not None:
+            # Para las sondas y el log: {"topics", "origin", "classifier_ms", "applied", "pages", "data_written", ...}
+            final_response["metadata"]["policy_answer"] = _r41_policy.metadata
+            if _r41_policy.paragraph:
+                final_response["ai_response"] = append_policy_paragraph(
+                    final_response.get("ai_response"), _r41_policy.paragraph
+                )
 
         # ===== FINALIZACIÓN =====
         final_processing_time = (time.time() - start_time) * 1000

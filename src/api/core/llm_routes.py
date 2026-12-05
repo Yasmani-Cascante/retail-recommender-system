@@ -60,6 +60,7 @@ USE_KB_REFORMULATION = "kb_reformulation"            # kb_contextualizer.generat
 USE_PRODUCT_REDACTOR = "product_redactor"            # MCPPersonalizationEngine._generate_claude_personalized_response
 USE_VISUAL_SEARCH_MESSAGE = "visual_search_message"  # visual_search_router._generate_visual_search_message
 USE_INTENT_ROUTER = "intent_router"                  # llm_intent_router.classify_unknown_route (R-32 M4)
+USE_POLICY_CLASSIFIER = "policy_classifier"          # combined_policy_answer.classify_policy_topics (R-41)
 
 # ─── Caminos ───────────────────────────────────────────────────────────────────
 ROUTE_LFM = "lfm"                          # modelo Liquid (LFM_KB_ENABLED / LFM_MCP_ENABLED)
@@ -75,6 +76,10 @@ ROUTE_ROUTER_PRODUCT_SEARCH = "product_search"  # el LLM dijo que es una compra 
 ROUTE_ROUTER_NO_LABEL = "no_label"              # "none" o respuesta no valida -> se mantiene el menu
 ROUTE_ROUTER_FAILED = "failed"                  # tiempo agotado o error -> se mantiene el menu
 ROUTE_ROUTER_BREAKER_OPEN = "breaker_open"      # corte automatico abierto: sin llamada -> se mantiene el menu
+# Caminos del clasificador de condiciones de politica (R-41). Los fallos y el corte usan los mismos nombres que el
+# enrutado ("failed", "breaker_open"): en los dos casos deciden las frases del codigo.
+ROUTE_POLICY_TOPICS = "topics"                  # el LLM encontro temas de politica -> parrafo
+ROUTE_POLICY_NO_TOPIC = "no_topic"              # el LLM no encontro ninguno -> sin parrafo
 
 # Combinaciones validas (uso -> caminos posibles). Es la unica fuente de verdad:
 # prometheus_metrics.py la usa para pre-inicializar las series a 0 y
@@ -92,6 +97,9 @@ LLM_ROUTES_BY_USE: Dict[str, Tuple[str, ...]] = {
     USE_INTENT_ROUTER: (
         ROUTE_ROUTER_TOPIC, ROUTE_ROUTER_PRODUCT_SEARCH, ROUTE_ROUTER_NO_LABEL, ROUTE_ROUTER_FAILED,
         ROUTE_ROUTER_BREAKER_OPEN,
+    ),
+    USE_POLICY_CLASSIFIER: (
+        ROUTE_POLICY_TOPICS, ROUTE_POLICY_NO_TOPIC, ROUTE_ROUTER_FAILED, ROUTE_ROUTER_BREAKER_OPEN,
     ),
 }
 

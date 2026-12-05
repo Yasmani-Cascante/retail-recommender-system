@@ -98,6 +98,15 @@ PRODUCT_STOCK_CACHE_TTL_S: "120"
 # el bloque de alerta con cifras de las demas preguntas sobre el producto (envio, material...). Agotado total,
 # sin datos y de/it: como antes. Vuelta atras sin reconstruir: CONTEXT_STOCK_SENTENCE_ENABLED: "false". DCT 7.63-7.66.
 CONTEXT_STOCK_SENTENCE_ENABLED: "true"
+# R-41 (06/12/2026): respuestas combinadas. Si la clienta pone una condicion de politica en una busqueda de productos
+# ("con envio gratis", "que pueda devolver", "para el viernes", "envio a Mexico"), un LLM pequeno (prompt v3
+# congelado, en paralelo con la busqueda) detecta el tema y el CODIGO anade DESPUES de los productos un parrafo con la
+# ficha de politica de la tienda (src/api/core/policy_facts_data), o "la politica no indica ..." si no lo dice.
+# Nunca un dato viejo: si la pagina cambio en Shopify, solo se nombra la pagina. Medido en un conjunto independiente:
+# 98,4 % detectadas, 0 activaciones de mas (DCT 7.73-7.84). Vuelta atras sin reconstruir:
+# COMBINED_POLICY_ANSWERS_ENABLED: "false".
+COMBINED_POLICY_ANSWERS_ENABLED: "true"
+POLICY_CLASSIFIER_LLM_MODEL: "openai/gpt-4.1-mini"
 GCS_BUCKET_NAME: "retail-recommendations-449216-tfidf-model"
 RECS_VISUAL_POOL_BASE: "100"
 RECS_MAX_ALTERNATIVES: "8"
