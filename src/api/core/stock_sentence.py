@@ -344,6 +344,11 @@ TEXTS = {
         "button": "No he podido identificar ese producto entre los que te he mostrado. Si es uno de estos, pulsa "
                   "«Hablar sobre este producto» en su tarjeta y te digo su disponibilidad por talla.",
         "and": "y", "more": "{n} más", "one_size": "talla única", "semi": "; ",
+        # R-40b, decision 1 [Y 05/12]: la talla habitual de la clienta (F-02) la escribe el codigo
+        "your_avail": "Tu talla habitual, {s}, está disponible.",
+        "your_few": "Tu talla habitual, {s}, está disponible (quedan pocas).",
+        "your_sold": "Tu talla habitual, {s}, está agotada.",
+        "your_absent": "Este producto no viene en tu talla habitual ({s}).",
     },
     "en": {
         "avail": "size {s} is available", "few": "size {s} is available (only a few left)",
@@ -363,6 +368,10 @@ TEXTS = {
         "button": "I couldn't identify that product among the ones I've shown you. If it's one of these, tap "
                   "“Chat about this item” on its card and I'll tell you its availability by size.",
         "and": "and", "more": "{n} more", "one_size": "one size", "semi": "; ",
+        "your_avail": "Your usual size, {s}, is available.",
+        "your_few": "Your usual size, {s}, is available (only a few left).",
+        "your_sold": "Your usual size, {s}, is sold out.",
+        "your_absent": "This product doesn't come in your usual size ({s}).",
     },
     "fr": {
         "avail": "la taille {s} est disponible", "few": "la taille {s} est disponible (il en reste peu)",
@@ -382,6 +391,10 @@ TEXTS = {
         "button": "Je n'ai pas pu identifier ce produit parmi ceux que je vous ai montrés. Si c'est l'un d'eux, "
                   "appuyez sur « Parler de ce produit » sur sa fiche et je vous indiquerai sa disponibilité par taille.",
         "and": "et", "more": "{n} autres", "one_size": "taille unique", "semi": " ; ",
+        "your_avail": "Votre taille habituelle, {s}, est disponible.",
+        "your_few": "Votre taille habituelle, {s}, est disponible (il en reste peu).",
+        "your_sold": "Votre taille habituelle, {s}, est épuisée.",
+        "your_absent": "Ce produit n'existe pas dans votre taille habituelle ({s}).",
     },
 }
 
@@ -552,6 +565,21 @@ def build_stock_sentence(
     if not shown_now:
         return TEXTS[lang]["button"]
     return _category_sentence(_filter_by_query(shown_now, query), stock, asked_sizes, lang)
+
+
+def customer_size_note(inventory: Optional[Dict[str, int]], size: Optional[str], language: str) -> str:
+    """
+    R-40b (decision 1 [Y 05/12]): la talla habitual de la clienta (F-02, `SizeProfile`), escrita por el codigo con
+    la misma politica que la frase (disponible 4+, quedan pocas 1-3, agotada 0, sin cifras).
+
+    Antes de R-40b, F-05 le pedia al LLM "La talla habitual de este cliente es M y ESTA disponible. Confirmalo".
+    Con R-40b el LLM no habla de stock: esta nota sustituye a esa instruccion.
+
+    Devuelve "" si no hay talla, no hay inventario, la talla es "talla unica" o el idioma no esta soportado.
+    """
+    if not size or not inventory or language not in TEXTS or _is_one_size(inventory):
+        return ""
+    return TEXTS[language]["your_" + _status_key(_size_qty(inventory, size))].format(s=size)
 
 
 def prepend_stock_sentence(sentence: Optional[str], llm_text: Optional[str]) -> str:

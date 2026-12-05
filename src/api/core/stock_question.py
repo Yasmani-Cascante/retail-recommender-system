@@ -41,6 +41,17 @@ def stock_answers_enabled() -> bool:
     return os.environ.get("PRODUCT_STOCK_ANSWERS_ENABLED", "false").strip().lower() == "true"
 
 
+def context_stock_sentence_enabled() -> bool:
+    """
+    R-40b: CONTEXT_STOCK_SENTENCE_ENABLED (false por defecto en el codigo; true en env-vars.yaml).
+
+    Interruptor PROPIO de R-40b (F-05, disponibilidad del producto en contexto, usa la frase de stock de R-40),
+    separado del de R-40, para poder apagar uno sin tocar el otro: R-40.1 y R-40b van en el mismo despliegue
+    [Y 05/12] y cada uno conserva su vuelta atras sin cambiar de imagen.
+    """
+    return os.environ.get("CONTEXT_STOCK_SENTENCE_ENABLED", "false").strip().lower() == "true"
+
+
 # ─── Vocabulario de tallas ───────────────────────────────────────────────────────
 # Tallas de letra y numericas del catalogo de moda (ropa 34-46, calzado 35-42). "2XL" y "3XL"
 # aparecen en el catalogo demo (Teresa, Pascuala). Las palabras se traducen a la talla de letra.

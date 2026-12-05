@@ -66,6 +66,15 @@ if TYPE_CHECKING:
     from src.api.mcp_services.size_profile.service import SizeProfile
 
 from src.api.core.llm_client import UnifiedLLMClient
+# R-40b (05/12/2026): frase de stock escrita por el codigo tambien en F-05 (producto en contexto)
+from src.api.core.stock_question import context_stock_sentence_enabled, detect_stock_question
+from src.api.core.stock_sentence import (
+    SUPPORTED_LANGS as _STOCK_SENTENCE_LANGS,
+    Product as _StockProduct,
+    Resolution as _StockResolution,
+    build_stock_sentence,
+    customer_size_note,
+)
 # Paso 1 (25/11/2026): el modelo principal de este uso tiene su propia configuracion
 # (get_kb_reformulation_llm_config, variable KB_REFORMULATION_LLM_MODEL) en lugar del
 # dict GPT4O_MINI_FALLBACK_CONFIG que compartian cuatro usos. Ver claude_config.py.
@@ -560,6 +569,105 @@ def _build_stock_alert_block(
 # ═══════════════════════════════════════════════════════════════════════
 
 
+def _customer_size_for_product(size_profile, product_context: Dict[str, Any]) -> Optional[str]:
+    """
+    Talla habitual de la clienta (F-02) para el tipo del producto en contexto, o None.
+
+    Extraido sin cambios de `_build_availability_context_block` (R-40b, 05/12) para que la frase de stock
+    escrita por el codigo pueda decir "Tu talla habitual, M, esta disponible" (decision 1 [Y 05/12]).
+    Solo se usa si `size_profile` tiene datos para este tipo de producto.
+    """
+    customer_size = None
+    if size_profile and product_context.get("product_type"):
+        product_type_upper = (product_context.get("product_type") or "").upper().strip()
+        SIZE_GROUP_MAP = {
+            "VESTIDOS LARGOS": "VESTIDOS", "VESTIDOS CORTOS": "VESTIDOS",
+            "VESTIDOS MIDIS": "VESTIDOS", "ENTERITOS LARGOS": "ENTERITOS",
+            "ENTERITOS CORTOS": "ENTERITOS", "TOPS": "TOPS", "BRALETTES": "TOPS",
+            "FALDAS": "FALDAS", "PANTALONES": "PANTALONES", "LEGGINGS": "PANTALONES",
+        }
+        size_group = SIZE_GROUP_MAP.get(product_type_upper, product_type_upper)
+        if hasattr(size_profile, 'best_size_for_category'):
+            customer_size = (
+                size_profile.best_size_for_category(size_group)
+                or size_profile.best_size_for_category(product_type_upper)
+            )
+    return customer_size
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# R-40b: FRASE DE STOCK ESCRITA POR EL CODIGO EN F-05 (producto en contexto)
+# ═══════════════════════════════════════════════════════════════════════
+#
+# Por que (DCT 7.55-7.63): en F-05 el LLM recibia cifras exactas ("Solo quedan 5 unidades en talla L") y solo
+# las tallas con 1-5 unidades: la sonda F1 de produccion (04/12) respondio "la talla L solo tiene 5 unidades ...
+# para otras tallas revisa la pagina" con XS 8, S 7 y M 6 disponibles. R-40 ya resuelve esto en la rama de
+# productos con una frase escrita por el codigo (0 afirmaciones falsas en el laboratorio y en produccion).
+#
+# Decisiones de Yasmani (05/12):
+#   1. la talla habitual (F-02) la escribe el codigo (customer_size_note), no el LLM;
+#   2. el bloque de alerta con cifras se quita tambien cuando la pregunta NO es de disponibilidad (envio,
+#      material, tallas con producto en contexto): el LLM no habla de stock si no se le pregunta;
+#   3. aleman e italiano: como hoy (la frase solo existe en es/en/fr);
+#   4. agotado en todas las tallas: se mantiene la plantilla fija (ya la escribe el codigo, sin cifras).
+# Ademas: sin datos de inventario (Shopify no respondio) se mantiene el comportamiento actual.
+#
+# Con frase, la respuesta es SOLO la frase: no se llama al LLM (Fase B, DCT 7.65: el texto del LLM contradecia la
+# frase pese a una nota "no hables de stock"; decision de Yasmani 05/12, opcion 1).
+#
+# Interruptor propio: CONTEXT_STOCK_SENTENCE_ENABLED (stock_question.context_stock_sentence_enabled).
+# Apagado, el prompt es identico al de produccion.
+
+def _plan_context_stock_sentence(
+    query: str,
+    sub_intent: str,
+    lang_key: str,
+    product_context: Optional[Dict[str, Any]],
+    size_profile=None,
+) -> str:
+    """
+    Frase de stock de R-40b para una pregunta de disponibilidad con producto en contexto, o "" si no aplica.
+
+    No aplica (y la respuesta sale como antes de R-40b) si:
+      - el subtema no es product_availability (la pregunta de tallas "¿que talla me recomiendas?" tambien
+        activa el detector de R-40: el subtema es el que decide aqui);
+      - no hay producto en contexto, o el idioma no es es/en/fr (decision 3);
+      - no hay inventario (Shopify no respondio): se mantiene el aviso actual;
+      - todas las tallas estan a 0: se mantiene la plantilla fija de agotado (decision 4).
+    Nunca lanza: ante cualquier error devuelve "" (respuesta como antes).
+    """
+    try:
+        if sub_intent != "product_availability" or not product_context:
+            return ""
+        if lang_key not in _STOCK_SENTENCE_LANGS:
+            return ""
+        inventory = product_context.get("variant_inventory") or {}
+        if not inventory or not any(int(q) > 0 for q in inventory.values()):
+            return ""
+        product = _StockProduct(
+            str(product_context.get("id") or product_context.get("handle") or "contexto"),
+            str(product_context.get("title") or ""),
+        )
+        asked_sizes = detect_stock_question(query).sizes
+        sentence = build_stock_sentence(
+            _StockResolution("contexto", (product,), "producto en contexto (F-05)"),
+            (),
+            {product.pid: inventory},
+            asked_sizes,
+            lang_key,
+            query=query,
+        )
+        # Decision 1: si la clienta no dijo talla, la suya habitual (F-02), escrita por el codigo
+        if sentence and not asked_sizes:
+            note = customer_size_note(inventory, _customer_size_for_product(size_profile, product_context), lang_key)
+            if note:
+                sentence = f"{sentence} {note}"
+        return sentence
+    except Exception as plan_e:  # pragma: no cover - defensa: nunca romper la respuesta
+        logger.warning("[r40b] stock sentence plan failed (%s): %s", type(plan_e).__name__, plan_e)
+        return ""
+
+
 def _build_availability_context_block(
     product_context: Dict[str, Any],
     size_profile=None,
@@ -613,21 +721,9 @@ def _build_availability_context_block(
 
     # Talla habitual del cliente (F-02 integration)
     # Solo se usa si size_profile tiene datos confiables para este tipo de producto.
-    customer_size = None
-    if size_profile and product_context.get("product_type"):
-        product_type_upper = (product_context.get("product_type") or "").upper().strip()
-        SIZE_GROUP_MAP = {
-            "VESTIDOS LARGOS": "VESTIDOS", "VESTIDOS CORTOS": "VESTIDOS",
-            "VESTIDOS MIDIS": "VESTIDOS", "ENTERITOS LARGOS": "ENTERITOS",
-            "ENTERITOS CORTOS": "ENTERITOS", "TOPS": "TOPS", "BRALETTES": "TOPS",
-            "FALDAS": "FALDAS", "PANTALONES": "PANTALONES", "LEGGINGS": "PANTALONES",
-        }
-        size_group = SIZE_GROUP_MAP.get(product_type_upper, product_type_upper)
-        if hasattr(size_profile, 'best_size_for_category'):
-            customer_size = (
-                size_profile.best_size_for_category(size_group)
-                or size_profile.best_size_for_category(product_type_upper)
-            )
+    # R-40b (05/12): extraido a _customer_size_for_product() para usarlo tambien en la frase de stock.
+    # Mismo calculo, mismo resultado.
+    customer_size = _customer_size_for_product(size_profile, product_context)
 
     if language == "es":
         if all_out_of_stock:
@@ -886,6 +982,59 @@ async def generate_contextual_answer(
     product_context: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
     """
+    Punto de entrada publico (misma firma que antes de R-40b). Ver `_generate_contextual_answer_core`.
+
+    R-40b (05/12/2026): con CONTEXT_STOCK_SENTENCE_ENABLED=true y una pregunta de disponibilidad sobre el
+    producto en contexto (es/en/fr, con stock), la respuesta es SOLO la frase de stock escrita por el codigo:
+    no se llama al LLM.
+
+    Por que sin LLM (DCT 7.65, decision de Yasmani 05/12, opcion 1): en la Fase B el texto del LLM, aun con la
+    nota "no hables de stock", contradijo la frase ("la talla M esta agotada" seguido de "esta disponible en la
+    talla M") y en ~47 % de las respuestas insinuaba que el producto podria no estar disponible. El documento de
+    disponibilidad habla de agotados y reposiciones, y el LLM tiene orden de responder solo con el documento.
+    Igual que la plantilla de agotado total: respuesta determinista, sin coste ni latencia del LLM (~1,3 s menos).
+    El documento completo sigue llegando al frontend en `kb_document` (el handler lo incluye al contextualizar).
+
+    Interruptor apagado, o la frase no aplica: exactamente como antes.
+    """
+    switch_on = context_stock_sentence_enabled()
+    lang_key = (language or "es").split("-")[0].lower()
+    sentence = (
+        _plan_context_stock_sentence(query, sub_intent, lang_key, product_context, size_profile)
+        if switch_on else ""
+    )
+    if sentence:
+        # Linea de log con token fijo para contarla en produccion (como product_stock_answer de R-40)
+        logger.info(
+            "context_stock_answer handle=%s lang=%s asked_sizes=%s sentence_chars=%d",
+            (product_context or {}).get("handle", "?"), lang_key,
+            ",".join(detect_stock_question(query).sizes) or "-", len(sentence),
+        )
+        record_llm_route(USE_KB_REFORMULATION, ROUTE_TEMPLATE)   # respuesta del codigo, sin LLM
+        return sentence
+    return await _generate_contextual_answer_core(
+        query=query,
+        kb_document=kb_document,
+        sub_intent=sub_intent,
+        language=language,
+        anthropic_client=anthropic_client,
+        size_profile=size_profile,
+        product_context=product_context,
+        r40b_switch=switch_on,
+    )
+
+
+async def _generate_contextual_answer_core(
+    query: str,
+    kb_document: str,
+    sub_intent: str,
+    language: str = "es",
+    anthropic_client=None,
+    size_profile: Optional["SizeProfile"] = None,
+    product_context: Optional[Dict[str, Any]] = None,
+    r40b_switch: bool = False,
+) -> Optional[str]:
+    """
     Ask Claude Haiku to answer `query` using `kb_document` as its knowledge
     source.  Returns a focused, conversational response (2-3 sentences).
 
@@ -1054,7 +1203,13 @@ async def generate_contextual_answer(
     # F-05 (13/04/2026): stock_alert_context is inserted after sizing_context and before
     # the KB document. If no alert is active, the string is "" (no-op).
     stock_alert_context = ""
-    if product_context and product_context.get("stock_alert"):
+    # R-40b (decision 2 [Y 05/12]): con el interruptor encendido, el bloque de alerta (cifras exactas) no entra en
+    # los subtemas que no son de disponibilidad (envio, material, tallas...). En disponibilidad, si el nucleo se
+    # ejecuta es porque la frase NO aplica (aleman/italiano, sin datos): el bloque queda como hoy.
+    _r40b_drop_alert = r40b_switch and sub_intent != "product_availability"
+    if _r40b_drop_alert and product_context and product_context.get("stock_alert"):
+        logger.info("R-40b: stock alert block not added (sub_intent=%s)", sub_intent)
+    elif product_context and product_context.get("stock_alert"):
         stock_alert_context = _build_stock_alert_block(
             product_context=product_context,
             language=lang_key,

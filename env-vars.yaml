@@ -93,6 +93,11 @@ INTENT_ROUTER_TRIGGER: "t5p"
 # Vuelta atras sin reconstruir: PRODUCT_STOCK_ANSWERS_ENABLED: "false". DCT 7.52-7.58.
 PRODUCT_STOCK_ANSWERS_ENABLED: "true"
 PRODUCT_STOCK_CACHE_TTL_S: "120"
+# R-40b (05/12/2026): la misma frase de stock en F-05 (disponibilidad del producto en contexto: boton o pagina).
+# Con frase, la respuesta es SOLO la frase: no se llama al LLM (en la Fase B el LLM la contradecia). Tambien quita
+# el bloque de alerta con cifras de las demas preguntas sobre el producto (envio, material...). Agotado total,
+# sin datos y de/it: como antes. Vuelta atras sin reconstruir: CONTEXT_STOCK_SENTENCE_ENABLED: "false". DCT 7.63-7.66.
+CONTEXT_STOCK_SENTENCE_ENABLED: "true"
 GCS_BUCKET_NAME: "retail-recommendations-449216-tfidf-model"
 RECS_VISUAL_POOL_BASE: "100"
 RECS_MAX_ALTERNATIVES: "8"
