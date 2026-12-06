@@ -152,6 +152,14 @@ SAFE_RULE_CONFIDENCE = 0.8
 # son reglas.
 RULE_METHODS = ("rule_based", "")
 
+# R-47 (06/12/2026): temas cuya decision de reglas NUNCA es segura con T5p, aunque la confianza llegue a 0,8.
+# El detector de reglas suma palabras clave: "¿tienen vestidos midi en talla XL?" ("talla" + "XL" + "tienen") da
+# product_sizing con 1,00, no se consultaba al enrutador y la pagina de tallas respondia "Si, tenemos vestidos midi
+# en talla XL" sin mirar el stock. Con el enrutador, esa pregunta va a productos (donde R-40 contesta con el stock
+# real) y las preguntas de tallas de verdad siguen en la pagina de tallas (13/13 en las mediciones grabadas, DCT 7.88).
+# Solo se aplica con el interruptor INTENT_ROUTER_CHECK_SIZING_RULES encendido (apagado por defecto en el codigo).
+ALWAYS_CHECK_RULE_TOPICS = frozenset({"product_sizing"})
+
 # Ruta que el handler daria HOY al mensaje (antes de la capa LLM). Mismos nombres que el
 # laboratorio (r32_enrutado.py, ruta_del_handler) salvo el prefijo del tema.
 ROUTE_NOW_KB = "kb"               # una pagina de ayuda (o el menu, si el tema es "unknown")
@@ -191,6 +199,15 @@ class RouterDecision:
 def is_router_enabled() -> bool:
     """Interruptor INTENT_ROUTER_ENABLED, leido en cada llamada (sin caches: leccion del 21/03/2026)."""
     return os.environ.get("INTENT_ROUTER_ENABLED", "false").strip().lower() in ("true", "1", "yes")
+
+
+def check_sizing_rules_enabled() -> bool:
+    """
+    Interruptor INTENT_ROUTER_CHECK_SIZING_RULES (R-47), leido en cada llamada como INTENT_ROUTER_ENABLED.
+    Encendido: las decisiones de reglas de ALWAYS_CHECK_RULE_TOPICS se consultan al enrutador aunque sean "seguras".
+    Apagado (valor por defecto en el codigo): comportamiento anterior a R-47.
+    """
+    return os.environ.get("INTENT_ROUTER_CHECK_SIZING_RULES", "false").strip().lower() in ("true", "1", "yes")
 
 
 def _router_timeout_s() -> float:
@@ -359,6 +376,7 @@ def should_route_with_llm(intent_result: Optional[IntentDetectionResult], effect
            (2) nunca lo que hoy va a productos (protege las compras: ver R-38, T5 perdia 19-22);
            (3) nunca una decision de las reglas con confianza >= 0,8 (patrones seguros,
                saludo puro de R-36, manchas de R-37);
+               R-47: salvo la pagina de tallas con INTENT_ROUTER_CHECK_SIZING_RULES encendido;
            (4) el resto: paginas de ayuda decididas por sklearn/MiniLM o por reglas
                debiles, y saludos detectados por MiniLM ("bonjour je veux suivre ma commande").
     Diferencia con la simulacion de R-38: (1) y el saludo puro de reglas. En los 747
@@ -374,7 +392,10 @@ def should_route_with_llm(intent_result: Optional[IntentDetectionResult], effect
     if current_route(intent_result, effective_threshold) == ROUTE_NOW_PRODUCTS:  # (2)
         return False
     if detected_method in RULE_METHODS and intent_result.confidence >= SAFE_RULE_CONFIDENCE:  # (3)
-        return False
+        # R-47: una decision de reglas de un tema de ALWAYS_CHECK_RULE_TOPICS (la pagina de tallas) no es segura:
+        # se consulta al enrutador (con el interruptor encendido). El resto de reglas seguras no cambia.
+        if not (check_sizing_rules_enabled() and intent_result.sub_intent in ALWAYS_CHECK_RULE_TOPICS):
+            return False
     return True                                                                  # (4)
 
 

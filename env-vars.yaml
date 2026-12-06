@@ -86,6 +86,12 @@ INTENT_ROUTER_BREAKER_COOLDOWN_S: "60"
 # t1 comportamiento: el LLM solo actúa sobre lo que acabaría en el menú de ayuda
 # t5p: el LLM revisa todo lo que no va ya a productos ni lo deciden reglas seguras, el LLM revisa también las páginas de ayuda y los saludos dudosos
 INTENT_ROUTER_TRIGGER: "t5p"
+# R-47 (06/12/2026): con t5p, las preguntas que las reglas mandan a la pagina de tallas con confianza alta
+# ("¿tienen vestidos midi en talla XL?": "talla" + "XL" + "tienen" = 1,00) tambien se consultan al LLM. Antes iban
+# directas a la pagina de tallas, que respondia "Si, tenemos..." sin mirar el stock; ahora van a productos, donde R-40
+# contesta con el stock real, y las preguntas de tallas de verdad siguen en la pagina (conjunto independiente:
+# 87/87 y 0 cambios a peor, DCT 7.88-7.91). Vuelta atras sin reconstruir: INTENT_ROUTER_CHECK_SIZING_RULES: "false".
+INTENT_ROUTER_CHECK_SIZING_RULES: "true"
 # R-40 (02-04/12/2026): cuando el cliente pregunta por tallas o disponibilidad (detector por reglas, es/en/fr),
 # el CODIGO escribe una frase con el stock real por talla, antes del texto del LLM (el LLM no recibe stock).
 # Identifica el producto: boton "Hablar sobre este producto" -> productos mostrados (3 turnos) -> categoria;
