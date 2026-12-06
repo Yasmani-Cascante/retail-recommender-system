@@ -91,11 +91,13 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-45 | **El redactor de productos no recibe la pregunta actual del cliente** [V, lectura de codigo 03/12]: `routers/mcp_router.py` llama a `get_mcp_conversation_recommendations` (l. 997, que llama al redactor) ANTES de guardar el turno (`add_conversation_turn_with_recommendations`, l. 1035). El prompt solo lleva el historial de los turnos ANTERIORES ("(primera consulta del usuario)" en el primer mensaje) y `current_query` solo se usa para una comprobacion interna. El texto pide "por que estos productos son ideales para su busqueda" sin decirle cual fue la busqueda; el modelo lo deduce de los titulos | Media (calidad de todas las respuestas de productos; en R-40 impide responder por el producto nombrado) | Registrado. En R-40 se mide una variante que anade la pregunta SOLO al bloque de stock (`PRODUCT_STOCK_INCLUDE_QUESTION`, 7.54). Arreglarlo para todas las respuestas cambia todos los textos de productos: medir aparte |
 | R-40b | **F-05 (disponibilidad del producto en contexto: pagina o boton) pasa a usar la frase de stock de R-40** [Y 03/12, opcion A]. Hoy F-05: cifras exactas con umbral 5; con alerta oculta al redactor las tallas con 6 o mas unidades y las agotadas (7.56); bloque de alerta solo en es/en. Conservar la talla habitual de la clienta (F-02) y el texto fijo de agotado total | Media (respuestas incompletas o falsas posibles en la ruta mas fiable) | Segundo despliegue, despues de R-40; medicion propia. Lectura de codigo 05/12 (7.63): el bloque de alerta con cifras entra en el prompt de la KB en CUALQUIER subtema con producto en contexto (envio, material, tallas), no solo en disponibilidad; la nota de F-02 pide al LLM confirmar la talla habitual; la plantilla de agotado total cubre es/en/fr/de/it y la frase solo es/en/fr. **Implementado en el laboratorio** (7.64, decisiones 1-4 [Y 05/12]); regresion del prompt correcta. **Fase B (7.65): no cumple (a)**: el texto del LLM contradice la frase en un caso (2/2 repeticiones) y en ~47 % de las respuestas sugiere que el producto podria no estar disponible; **decision [Y 05/12]: con frase, solo la frase, sin LLM** (7.66); implementado y medido en el laboratorio. **En produccion desde el 05/12: `retail-recommender-00355-775`** (commits `c56ea83`, `b96bc56`, `39c6349`; sin push). Validacion (7.68): 54/54 frases identicas al recalculo con el stock real, 0 cifras, F-05 -1343 ms; F5 sin frase explicado por los logs (7.69): Shopify devolvio 'Throttled' durante el enriquecimiento de colecciones del arranque y el contexto se cacheo 5 min sin inventario (R-49, previo). **Validado y cerrado** (7.69) |
 | R-46 | **Colision de claves en la cache de respuestas personalizadas** [V, lectura de codigo 04/12; H: que el user_id del widget se conserve entre sesiones]. La clave (`DiversityAwareCache._generate_diversity_aware_key`) no usa la pregunta literal sino una "intencion" gruesa (`_extract_semantic_intent`: toda pregunta con "vestido" -> `initial_<categoria>`), mas usuario, numero de turno, productos ya mostrados y mercado. En el turno 1 de una sesion nueva (sin productos mostrados), dos preguntas distintas de la misma categoria comparten clave y la segunda recibe la respuesta (texto y productos) de la primera durante el TTL (300 s) | Media (respuestas y productos de otra pregunta) | R-40 lo evita para las preguntas de stock (no usan esa cache). El caso general queda registrado: medir en produccion cuantas veces ocurre antes de cambiar la clave |
-| R-47 | **La pagina de tallas (KB `product_sizing`) afirma disponibilidad sin mirar el stock** [V, sondas R-40 04/12, X1 antes y despues]: "¿tienen vestidos midi en talla XL?" va a la base de conocimiento y responde "Si, tenemos vestidos midi en talla XL" seguido de la guia de medidas. Ninguna parte del sistema comprobo que haya un vestido midi en XL con stock | Media (afirmacion de stock no verificada) | Registrado 05/12; preexistente (igual antes de R-40). Opciones a evaluar: que el enrutado mande las preguntas "tienen X en talla Y" a productos, o que la reformulacion de esa pagina no afirme existencias |
+| R-47 | **La pagina de tallas (KB `product_sizing`) afirma disponibilidad sin mirar el stock** [V, sondas R-40 04/12, X1 antes y despues]: "¿tienen vestidos midi en talla XL?" va a la base de conocimiento y responde "Si, tenemos vestidos midi en talla XL" seguido de la guia de medidas. Ninguna parte del sistema comprobo que haya un vestido midi en XL con stock | Media (afirmacion de stock no verificada) | Registrado 05/12; preexistente (igual antes de R-40). Opciones a evaluar: que el enrutado mande las preguntas "tienen X en talla Y" a productos, o que la reformulacion de esa pagina no afirme existencias **Causa encontrada (7.88)** [V]: el detector de reglas da `product_sizing` con confianza 1,00 ("talla" + "XL" + "tienen") y T5p no consulta al enrutador LLM en las decisiones de reglas >= 0,8; el prompt de tallas no pide cenirse al documento (R-19) y el modelo inventa "Si, tenemos". Propuesta A aprobada [Y 06/12] y **congelada** (7.89); B despues con R-19 [Y]. **Medicion (7.90)**: (a) 87/87 a productos, 0 por la regla segura; (b) 90,0 % en tallas con y sin A (no cumple el 95 %: 3 preguntas de guia de tallas van a productos por el detector, sin relacion con A: R-52); (c) cumple. **Decision [Y 06/12]: se acepta A con registro explicito** (7.91). **Paquete de despliegue (7.92)**: `r47_despliegue_06122026\pkg`, 11 ficheros comprobados en el equipo; criterios (a)-(e) [Y 06/12]. Siguiente: ejecucion [Y] |
 | R-48 | **Una pregunta en frances se responde en espanol** [V, sondas R-40 04/12, N3 antes y despues]: "la robe Antonieta rouge est disponible en S ?" recibe todo en espanol (texto del LLM y, desde R-40, la frase de stock, que sigue al idioma detectado). El control en frances (Z5) si sale en frances: la deteccion falla en frases cortas con palabras que tambien son espanolas (la, est, disponible, en) | Baja-media | Registrado 05/12; preexistente. Relacionado con R-20 (puerta que no reconoce el frances) |
 | R-49 | **Tras arrancar una instancia, el contexto del producto puede quedar 5 minutos sin inventario** [V, logs de 00355-775, 05/12]: el enriquecimiento de colecciones del arranque (`PASO 4.6 BG`: 3045 productos, 61 lotes, ~140 s) gasta el presupuesto de la API GraphQL de Shopify (89 avisos 'throttled'). Una peticion de la clienta en ese intervalo recibe 'Throttled' en `get_product_context_by_handle`; el error se atrapa, el contexto se devuelve con `variant_inventory={}` y `ProductContextService` lo guarda 5 min en Redis. F-05 responde entonces como si no hubiera datos ("contacta con soporte") y R-40b no puede escribir la frase. Tambien fallaron 2 consultas de precios (`get_prices_for_products`). Relacionado con R-39 (arranque en frio) | Media (respuestas degradadas tras cada despliegue o arranque) | Registrado 05/12. Opciones: no cachear un contexto sin inventario (o TTL corto); reintentar ante 'Throttled'; en R-40b, si el contexto no trae inventario, usar la consulta de stock de R-40 (`fetch_products_stock`, con su cache de 120 s) (R-40c); que el enriquecimiento del arranque deje margen a las peticiones de clientes |
 | R-50 | **Condiciones de clima y ocasion en la busqueda de productos** ("botas para la nieve", "vestido para una boda en el campo", "algo para la playa") [registrado 05/12, Yasmani]: son atributos del producto, no de la politica (fuera de R-41). El pais donde se usara la ropa ("para ir a Suiza") no es condicion de nada; el clima implicito si podria serlo | Sin medir [H] | Registrado [Y 05/12]. Medir si la busqueda semantica entiende clima y ocasion |
-| R-51 | **El enrutador LLM manda a la base de conocimiento busquedas de producto con condicion de politica, y ahi R-41 no actua** [V, sondas y logs de R-41 06/12, 7.86]: (1) "botas marrones con envio gratis y devolucion gratis" (deteccion `kb:unknown`, T5p): `product_search` 3/3 a las 00:41-00:43 y `policy_shipping` 3/3 a las 00:54-00:56, con el mismo prompt del enrutador (`8691b7537ae8`), modelo y temperatura 0; la respuesta es la pagina de envios entera, sin las botas ni las devoluciones. (2) "a coat i can exchange for another size": la deteccion dice `kb:policy_return` y el enrutador lo cambia a `account_modifications` (3/3 antes y despues) | Media (la clienta pierde la busqueda de producto o recibe la pagina equivocada) | Registrado 06/12; preexistente (no lo cambia R-41). Opciones a evaluar: que el enrutador pueda devolver producto + tema (idea ya anotada en R-41) o que una consulta con producto nombrado no salga de la ruta de productos; medir la estabilidad del enrutador en el tiempo (aqui el mismo mensaje cambio de etiqueta en 11 minutos) |
+| R-51 | **El enrutador LLM manda a la base de conocimiento busquedas de producto con condicion de politica, y ahi R-41 no actua** [V, sondas y logs de R-41 06/12, 7.86]: (1) "botas marrones con envio gratis y devolucion gratis" (deteccion `kb:unknown`, T5p): `product_search` 3/3 a las 00:41-00:43 y `policy_shipping` 3/3 a las 00:54-00:56, con el mismo prompt del enrutador (`8691b7537ae8`), modelo y temperatura 0; la respuesta es la pagina de envios entera, sin las botas ni las devoluciones. (2) "a coat i can exchange for another size": la deteccion dice `kb:policy_return` y el enrutador lo cambia a `account_modifications` (3/3 antes y despues) | Media (la clienta pierde la busqueda de producto o recibe la pagina equivocada) | Registrado 06/12; preexistente (no lo cambia R-41). Opciones a evaluar: que el enrutador pueda devolver producto + tema (idea ya anotada en R-41) o que una consulta con producto nombrado no salga de la ruta de productos; medir la estabilidad del enrutador en el tiempo (aqui el mismo mensaje cambio de etiqueta en 11 minutos) **Diagnostico 06/12 (7.91)** [V]: es sobre todo SISTEMATICO: de 30 busquedas con condicion, 13 nunca llegan a productos en 6 repeticiones (2 tandas a 36 min), 16 siempre, 1 a veces; solo 2 de 119 mensajes cambian de etiqueta mayoritaria entre tandas |
+| R-52 | **Preguntas por la guia de tallas que el detector manda a la busqueda de productos** [V, conjunto independiente R-47, 7.90]: "tienen guia de tallas para los pantalones? estoy entre la 38 y la 40", "donde puedo ver la tabla de medidas de las faldas?", "bonjour ou je peux trouver le guide des tailles svp" van a productos (MiniLM 0,61; reglas 0,50); el enrutador no se consulta en la ruta de productos (T5p, regla 2) aunque las etiqueta `product_sizing` 3/3 | Baja (no hay dato falso: la clienta ve productos en vez de la guia) | Registrado 06/12; preexistente. Posible arreglo: reglas para "guia/tabla de tallas", "guide des tailles", "size chart" |
+| R-53 | **"24h" no cuenta como fecha en R-41** [V, laboratorio 06/12]: en "bolso de piel... entrega en 24h en Madrid, es posible?" `has_date_reference` no reconoce "24h" / "48h" como un plazo, asi que el parrafo de plazos no anade "La politica no indica fechas de entrega concretas...". No dice nada falso (da los plazos de la pagina: prioritario 1-2 dias habiles) | Baja | Registrado 06/12 (anotado como mejora menor en la conversacion del 06/12 y omitido en el DCT hasta que Yasmani lo pregunto). Arreglo: anadir "\d+ ?h", "en 24 horas", "within 24 hours", "sous 48h" a los patrones |
 | R-26 | **El servicio de embeddings usa un modelo que Liquid marca como obsoleto**: `LiquidAI/LFM2-ColBERT-350M` (`colbert_retriever.py` L27); sucesor `LFM2.5-ColBERT-350M` [V, liquid.ai/models]. Los pesos se descargan al construir la imagen (Dockerfile L58) y en ejecucion no hay descarga: no afecta al servicio actual [V]. La proxima construccion de la imagen depende de que Hugging Face siga sirviendo los pesos obsoletos [H] | Baja | Registrado. "Retirar el codigo LFM" (R-8) no incluye esta parte: la fase C de ColBERT esta activa (`LFM_COLBERT_ENABLED=true`) |
 
 Observaciones:
@@ -3992,6 +3994,191 @@ commit de este cierre. El push lo hace Yasmani despues del commit del cierre.
 - Condicion anotada en 7.85: cualquier cambio en el prompt o en la entrada del redactor de productos (por ejemplo,
   arreglar R-45) reabre la medicion de contradicciones con el parrafo.
 
+### 7.88 R-47: causa de "Si, tenemos vestidos midi en talla XL" (06/12) [V]
+
+**Orden de trabajo [Y 06/12]**: R-47, R-51 y el extractor de fichas (el orden y el trabajo en paralelo, a juicio del
+laboratorio); R-49 + R-40c al final.
+
+**Reproducible** [V]: la sonda X1 "¿tienen vestidos midi en talla XL?" dio la misma afirmacion en las 4 mediciones
+grabadas (R-40 antes/despues, R-40.1 antes/despues), siempre por `kb:product_sizing`, siempre sin mirar el stock.
+
+**Camino** (lectura de codigo y detector de reglas en el laboratorio):
+1. Detector de reglas (`intent_detection.py`): "talla" (+0,4) y "XL" (+0,4) son palabras clave de tallas y "tienen"
+   es una palabra de pregunta de tallas (+0,3): `product_sizing` con confianza **1,00**.
+2. T5p (`llm_intent_router.should_route_with_llm`, regla 3): una decision de reglas con confianza >= 0,8 es "segura"
+   y **no se consulta al enrutador LLM**.
+3. La pagina de tallas se reformula con un prompt que pide presentar la tabla pero no cenirse al documento ni decir
+   "no lo se" (R-19): el modelo empieza con "Si, tenemos vestidos midi en talla XL" y sigue con las medidas.
+Con 0,70 (una sola palabra clave de talla: "¿tienen chaquetas de cuero en talla M?") la decision no es segura, el
+enrutador SI se consulta y responde `product_search`; por eso S1 de R-41 (0,70) fue a productos.
+
+**El enrutador ya sabe hacerlo** [V, mediciones grabadas del prompt v3 `8691b753`, 747 consultas, 2-4 repeticiones]:
+- Preguntas "¿tienen X en talla Y?" que pasan por el enrutador: `product_search` en todas (es/en/fr), salvo
+  "is the grey hoodie available in L?" (1 de 2 `product_availability`).
+- Las 13 consultas que hoy son regla segura de tallas (>= 0,8): el enrutador acierta **13/13**. 12 son preguntas
+  de tallas de verdad ("Tengo 90 cm de busto, ¿que talla soy?", "¿Tienen tabla de tallas para hombre?") y las deja
+  en `product_sizing`; la 13.a, "¿venden trajes de bano en talla XL?" (etiqueta `product_search`), hoy va a la pagina
+  de tallas y con el enrutador iria a productos: es otro caso de R-47.
+- Frecuencia: de 1776 consultas unicas del laboratorio, 139 tienen verbo de tener + talla y solo 4 son regla segura
+  de tallas (2 de ellas la sonda X1). Poco frecuente, pero cada caso es una afirmacion falsa posible.
+
+**Propuesta A** (pendiente [Y]): `product_sizing` deja de ser regla segura en T5p: siempre se consulta al enrutador.
+Cambio de una condicion; coste ~0,6-1 s solo en esas preguntas; en los datos grabados cambia 1 de 13 decisiones, a
+mejor. En productos, R-40 contesta con el stock real ("Ninguno de los productos que te muestro tiene la talla M
+disponible").
+**Propuesta B** (despues, con R-19): que el prompt de tallas no pueda afirmar existencias ("la guia no tiene stock").
+Toca un prompt de reformulacion: hay que volver a medir la fidelidad. Es la red de seguridad para lo que el enrutador
+mande a la pagina de tallas.
+
+**Trabajo en paralelo**: R-47 (A), R-51 (enrutado de busquedas mixtas) y el extractor de fichas se pueden medir en
+UN solo paquete de laboratorio (una ejecucion con la clave de OpenRouter): R-47 y R-51 con el mismo enrutador y un
+conjunto independiente comun; el extractor con las 6 paginas, contra la ficha manual (que hace de referencia).
+
+### 7.89 R-47 + R-51: decisiones, cambio A congelado y conjunto independiente (06/12) [V]
+
+**Decisiones [Y 06/12]**: propuesta A para R-47; B despues, junto con R-19; criterios de la tabla de 7.88:
+- R-47 A: (a) "¿tienen X en talla Y?" (G1): al menos el 95 % a productos y ninguna a tallas por la regla segura;
+  (b) preguntas de tallas de verdad (G2): al menos el 95 % en tallas y no peor que hoy; (c) en las 747 consultas
+  grabadas solo cambia "¿venden trajes de bano en talla XL?".
+- R-51: diagnostico (sin aprobar o suspender): cuantas busquedas con condicion (G3) van a productos y cuantas
+  cambian de etiqueta entre 3 repeticiones y entre dos tandas separadas por al menos 30 minutos.
+- Extractor: cada dato con su cita literal (100 %); ningun dato inventado donde la pagina no dice nada; cada
+  diferencia con la ficha manual revisada una a una.
+
+**Cambio A congelado ANTES de recibir el conjunto** (definido en 7.88; el conjunto llego despues):
+- `llm_intent_router.py` (sha256 `25e582a5…`): `ALWAYS_CHECK_RULE_TOPICS = {"product_sizing"}`; en la regla 3 de
+  `should_route_with_llm`, una decision de reglas de tallas >= 0,8 se consulta al enrutador si el interruptor
+  `INTENT_ROUTER_CHECK_SIZING_RULES` esta encendido (apagado por defecto en el codigo). Las demas reglas seguras, T1 y
+  la ruta de productos no cambian.
+- `tests/unit/test_r47_sizing_rules_router.py` (nuevo, 22 pruebas, `ba915435…`): interruptor, regla 3, otras reglas
+  seguras intactas, T1 intacto, y si el enrutador no responde se queda la pagina de tallas.
+- Suite unitaria: 40 fallidas / **1429** correctas / 18 omitidas / 5 errores (las 40 y los 5, los de siempre).
+- Criterio (c) comprobado ya en el laboratorio con lo grabado en Windows (detector real + etiquetas del prompt v3):
+  de las 747 consultas, 13 son regla segura de tallas; con A, 12 se quedan en tallas y solo "¿venden trajes de bano en
+  talla XL?" pasa a productos (su etiqueta es `product_search`). **(c) cumple.**
+
+**Conjunto independiente** (Gemini `ba115d2f…`, Perplexity `771c4b15…`): limpieza mecanica con
+`limpiar_conjunto_r47.py` (reglas fijadas antes de mirar el contenido): quitar el envoltorio markdown, comprobar
+campos y etiqueta del grupo, quitar duplicados y lo ya visto en el laboratorio. 1 descartado (P-g1_en_01 "do you have
+midi dresses in XL?", ya visto). Quedan **119** (G1 29, G2 30, G3 30, G4 30; ~10 por idioma y grupo):
+`r47_r51_independiente_v0_sin_revisar.json` `d743a7b7…`. Etiquetas pendientes de la revision de Yasmani
+(`revision_etiquetas_r47.md`).
+
+**Paquete de grabacion** (`r47_r51_06122026\pkg`, 8 ficheros comprobados en el equipo): `r47_1_enrutado.ps1`
+(detector completo en el venv, codigo de produccion: el detector no cambia desde beffe85, hashes comprobados) y
+`r47_2_llm.ps1 -Tanda 1|2` (prompt v3, 3 repeticiones; la tanda 2 exige 30 minutos desde la 1). Los dos scripts de
+Python de R-32/R-38 solo cambian para saltar los idiomas que una pregunta no tiene. Probado con OpenRouter simulado.
+
+### 7.90 R-47 + R-51: conjunto congelado, resultado de R-47 y extractor de fichas preparado (06/12) [V]
+
+**Conjunto congelado** tras la revision de Yasmani [Y 06/12]: `r47_r51_independiente_v1.json` (`b6af72d2…`), mismos
+textos que v0. Cuatro mensajes de G3 con **dos niveles**: ideal `product_search` (productos + parrafo de R-41, la
+respuesta que da las dos cosas) y aceptable `policy_shipping` (responde la pregunta pero sin productos):
+G-g3_es_04, G-g3_fr_03, P-g3_en_03, P-g3_fr_04. P-g3_fr_05 solo `product_search`. El resto sin cambios.
+Motivo [Y]: "la respuesta perfecta seria responderle la pregunta y mostrarle articulos que cumplan la condicion"; con
+una sola etiqueta "ambigua" la medicion de R-51 contaria como acierto perder los productos.
+
+**Grabacion** (Windows, 06/12): detector `r47_r51_enrutado.jsonl` (`456d9bf1…`, 119 lineas, codigo de produccion,
+hashes comprobados); enrutador LLM tanda 1 `r47_r51_v3_llm_tanda1.jsonl` (`c7b43aca…`, 357 llamadas, 0 errores,
+0 invalidas, p50 957 ms, 0,075 USD).
+
+**Puntuacion** (`puntuar_r47_r51.py`: ruta final calculada con `current_route` y `should_route_with_llm` REALES del
+codigo congelado, interruptor apagado = hoy / encendido = A):
+
+| Grupo | Hoy (sin A) | Con A |
+|---|---|---|
+| G1 "¿tienen X en talla Y?" -> productos | 78/87 (89,7 %); 9 a tallas por la regla segura | **87/87 (100 %)**; 0 por la regla segura |
+| G2 preguntas de tallas -> tallas | 81/90 (90,0 %) | 81/90 (90,0 %): ningun cambio a peor |
+| G3 producto con condicion (R-51) | ideal 48/90, aceptable 3, fallo 39 | ideal 50/90, aceptable 3, fallo 37 |
+| G4 politica | 84/90 | 84/90 |
+
+- Lo que cambia con A: G-g1_es_02, G-g1_es_03 y P-g1_es_02 ("busco vestidos de fiesta en talla XL, les queda
+  algo?", "Busco vestidos midi talla XL, tenéis algo??") pasan de la pagina de tallas a productos (3/3); 6 preguntas de
+  tallas de verdad ahora se consultan y el enrutador las deja en tallas (18/18); 4 de G3 que acababan en la pagina de
+  tallas se consultan y van a devoluciones o modificaciones (siguen sin ser productos) y una mejora en 2 de 3.
+- **Criterios R-47**: (a) **cumple** (100 %, 0 por la regla segura). (b) **no cumple tal como esta escrito**: 90,0 %
+  < 95 %, aunque "no peor que hoy" si se cumple (identico). Los 9 fallos son 3 preguntas por la guia de tallas que el
+  detector manda a productos (ruta en la que el enrutador no se consulta); A no las toca. Se registra **R-52**.
+  (c) **cumple** (7.89).
+- Error mio al fijar (b): puse un umbral absoluto (95 %) sobre algo que el cambio no controla, sin medir antes la linea
+  base de hoy en el conjunto. Lo correcto habria sido "no peor que hoy" solo, o fijar el umbral despues de medir la
+  linea base y antes de medir con el cambio.
+
+**R-51, tanda 1** (diagnostico, a completar con la tanda 2): con A, 50/90 llegan a productos. No es sobre todo
+inestabilidad: 13 de los 30 mensajes van a una pagina de politica en las 3 repeticiones ("botas con envio gratis
+tenéis?", "hi do u sell silk scarves with free shipping?", "vous avez des bottes avec livraison gratuite ?"...).
+Solo 2 mensajes cambian de etiqueta entre repeticiones. El prompt v3 dice que las compras con "entrega rapida" son
+`product_search`, pero "envio gratis" o "devolucion gratis" las manda a la pagina.
+
+**Extractor de fichas preparado** (para la tanda 2): `r47_extractor_fichas.py` (`29a0384c…`), prompt congelado
+`4a330f82…` (solo esquema y reglas: cita literal, valor dentro de la cita, null si la pagina no lo dice, sin datos de
+la tienda). Lee las 6 paginas de `/api/v1/kb/answer`, gpt-4.1-mini y gpt-4.1, 2 repeticiones. `puntuar_extractor.py`
+usa `verify_ficha` REAL de R-41 y compara campo a campo con la ficha manual; probado con un LLM simulado que inventa el
+coste de devolucion y cambia una cita (los tres criterios lo detectan). Limitacion [H]: con solo estas 6 paginas no se
+mide como generaliza a otra tienda.
+
+### 7.91 R-47 aceptado; R-51 tanda 2; extractor de fichas; OpenRouter sin credito (06/12) [V]
+
+**R-47 [Y 06/12]**: se acepta A con registro explicito: (a) cumple (G1 87/87 en las dos tandas); (b) "no peor que hoy"
+cumple y el umbral del 95 % no (90,0 % con y sin A; las 3 preguntas por la guia de tallas que el detector manda a
+productos son R-52); (c) cumple. Siguiente: paquete de despliegue (interruptor `INTENT_ROUTER_CHECK_SIZING_RULES`).
+
+**R-51, tanda 2** (`r47_r51_v3_llm_tanda2.jsonl` `c5eb4e3d…`, 36 min despues de la 1, 357 llamadas, 0 errores):
+resultados identicos a la tanda 1 en los cuatro grupos. Entre repeticiones cambian 4 de 119 mensajes y entre tandas
+solo 2 cambian de etiqueta mayoritaria. En G3 (con A), por mensaje y 6 repeticiones: 16 siempre van a productos, 13
+NUNCA, 1 a veces. **R-51 es sistematico** (el cambio de C10 del 06/12 fue un caso raro): el enrutador manda a la pagina
+de politica las compras con "envio gratis", "devolucion gratis" o un destino, y el detector manda alguna sin consultar
+(G-g3_es_02, regla `policy_shipping` 0,80). Direccion del arreglo (por medir): que una compra con condicion de politica
+sea `product_search`, porque en esa ruta R-41 ya anade lo que dice la politica.
+
+**Extractor de fichas** (`r47_extractor_fichas.jsonl` `c43a7042…`): gpt-4.1-mini 12/12 llamadas; gpt-4.1 4 de 12 (las
+otras 8, **HTTP 402** de OpenRouter, ver abajo). Puntuacion (`puntuar_extractor.py`):
+- (b) **cumple**: 16/16 fichas sin ningun dato inventado (coste de devolucion, cambios y devolucion en tienda en null).
+- (a) **no cumple**: en las 9 fichas de envios los modelos devuelven parte de los datos SIN cita (nombres de metodos,
+  zonas, moneda, el dato del correo de seguimiento: `"name": "Envío estándar"` en vez de `{"value", "evidence"}`).
+  Error mio en el puntuador: la primera version no lo veia, porque `verify_ficha` de R-41 solo recorre los datos con
+  cita; corregido (`bare_values`).
+- Hallazgo importante: gpt-4.1-mini extrajo `refund_processing_business_days = 5` con la cita "Processing time: 5-7
+  business days" (3 de 4 en en/fr). Pasa la comprobacion mecanica ("5" esta dentro de la cita) y es un dato falso
+  ("5 dias" en vez de "5-7"). La comprobacion "el valor esta en su cita" no basta para un extractor automatico.
+- Las fichas de devoluciones en espanol salen iguales a la manual (gpt-4.1-mini 2/2, gpt-4.1 1/1).
+- Conclusion [H, a medir]: un extractor automatico necesita (1) salida con esquema estricto (OpenRouter
+  `response_format: json_schema` con `strict`), para que un dato sin cita sea imposible; (2) comprobacion de que el
+  valor es el numero o tramo COMPLETO de la cita ("5-7", no "5"); (3) aprobacion humana de las diferencias antes de
+  publicar la ficha. El LLM propone; el codigo comprueba; la persona aprueba.
+
+**OpenRouter: HTTP 402** a las 15:23 (despues de 4 llamadas correctas a gpt-4.1 y 0,022 USD). 402 = credito
+insuficiente para la peticion. Produccion usa la misma clave (enrutador LLM, detector de R-41, redactor): riesgo de
+degradacion. `r47_4_openrouter.ps1` (solo lectura) consulta el saldo de la clave y cuenta en los logs de produccion
+de las ultimas 3 h los fallos del enrutador y de R-41.
+
+### 7.92 R-47: OpenRouter resuelto, criterios y paquete de despliegue (06/12) [V]
+
+**OpenRouter** (`r47_4_openrouter.ps1`, 15:45): Yasmani recargo el credito. Cuenta: 10 USD comprados, 5,15 USD
+usados, saldo 4,85 USD; la clave no tiene limite propio. Produccion en las 3 h anteriores: 0 decisiones del
+enrutador y 0 del detector de R-41: **no hubo trafico**, asi que la falta de credito no afecto a ninguna clienta [V].
+La "linea con 402" era un falso positivo de mi script: casaba con la hora (`14:24:49.402306Z`), no con un error.
+
+**Criterios del despliegue de R-47** [Y 06/12], fijados antes de medir, con el umbral solo en lo que A controla
+(leccion de 7.86 y 7.90):
+- (a) A1-A4 ("¿tienen vestidos midi en talla XL?", "busco vestidos de fiesta en talla XL, les queda algo?",
+  "¿tienen chaquetas negras en talla XS?", "do you have black dresses in size XL?"; hoy las cuatro son regla segura de
+  tallas y R-40 detecta la talla): 3/3 rondas en productos con la frase de stock.
+- (b) B1-B3 ("Tengo 90 cm de busto, ¿qué talla soy?", "¿Tienen tabla de tallas para hombre?", "My bust is 90 cm,
+  what size am I?"): 3/3 en la pagina de tallas.
+- (c) N1-N4 (devoluciones, "hola", "vestidos de fiesta", "¿hacen envíos a México?"): misma ruta que la linea base.
+- (d) 0 ERROR; al menos 21 decisiones del enrutador con `before=kb:product_sizing`, todas sin error.
+- (e) mediana rondas 2-3: B +<= 1500 ms; N +<= 200 ms. Aclaracion antes de medir: A cambia de ruta (pagina de
+  tallas -> productos, otra respuesta), por eso su latencia se informa y no es criterio.
+- A3 y A4 no tienen etiqueta medida del enrutador (las otras dos si): si fallan, primero se mira el enrutador.
+
+**Paquete** (`r47_despliegue_06122026\pkg`, 11 ficheros, sha256 comprobado en el equipo): MANIFIESTO (3 ficheros:
+`llm_intent_router.py` `25e582a5…`, `test_r47_sizing_rules_router.py` `ba915435…`, `env-vars.yaml` `bada39f7…` con
+`INTENT_ROUTER_CHECK_SIZING_RULES: "true"`, 64 variables); `r47d_0_sondas.ps1`, `r47d_1` (HEAD `eb4deb3`, 642
+pruebas, commits A y C), `r47d_2` (revision de partida `00356-w94`), `r47d_3_validar.ps1` (logs con
+`jsonPayload.event`), `r47d_vuelta_atras.ps1`. Probado con PowerShell 7 y un servicio simulado: camino completo,
+(a) 4/4, (b) 3/3, (c) 4/4, (d) 21 decisiones sin error.
+
 ## 8. Lecciones
 
 - **Un respaldo que pasa a principal necesita la evaluacion del principal**: GPT-4o-mini se eligio como respaldo
@@ -4196,3 +4383,10 @@ commit de este cierre. El push lo hace Yasmani despues del commit del cierre.
   habria parado ahi. Lo que una sonda da por hecho, que lo compruebe.
 - **Una leccion que no esta en el codigo se pierde**: lo de `jsonPayload.event` estaba en el DCT de R-40b y se volvio a
   fallar en R-41. La lectura de logs debe ser un bloque comun que se reutiliza, no un filtro que se reescribe.
+- **Un umbral absoluto solo sobre lo que el cambio controla**: en R-41 (a) y en R-47 (b) el criterio incluia casos que
+  el cambio no podia tocar (sondas que no llegaban a la ruta; preguntas que el detector manda a productos). Para un
+  cambio acotado, el criterio debe ser "no peor que hoy" en lo que no toca y un umbral solo en lo que si toca, y la
+  linea base se mide antes de fijar el umbral.
+- **Una comprobacion mecanica solo vale para la forma de datos que espera**: `verify_ficha` era suficiente para una ficha
+  escrita a mano con la forma correcta; ante la salida de un LLM, los datos sin cita y los valores incompletos ("5" de
+  "5-7") la atraviesan. Al reutilizar un verificador con otra fuente de datos, hay que repasar que supone sobre ella.
