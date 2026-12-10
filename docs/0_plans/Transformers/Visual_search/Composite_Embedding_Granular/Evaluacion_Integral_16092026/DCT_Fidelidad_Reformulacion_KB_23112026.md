@@ -95,9 +95,14 @@ Express y Discover; PayPal, Apple Pay, Google Pay; "Compras >$300: Hasta 6 cuota
 | R-48 | **Una pregunta en frances se responde en espanol** [V, sondas R-40 04/12, N3 antes y despues]: "la robe Antonieta rouge est disponible en S ?" recibe todo en espanol (texto del LLM y, desde R-40, la frase de stock, que sigue al idioma detectado). El control en frances (Z5) si sale en frances: la deteccion falla en frases cortas con palabras que tambien son espanolas (la, est, disponible, en) | Baja-media | Registrado 05/12; preexistente. Relacionado con R-20 (puerta que no reconoce el frances) |
 | R-49 | **Tras arrancar una instancia, el contexto del producto puede quedar 5 minutos sin inventario** [V, logs de 00355-775, 05/12]: el enriquecimiento de colecciones del arranque (`PASO 4.6 BG`: 3045 productos, 61 lotes, ~140 s) gasta el presupuesto de la API GraphQL de Shopify (89 avisos 'throttled'). Una peticion de la clienta en ese intervalo recibe 'Throttled' en `get_product_context_by_handle`; el error se atrapa, el contexto se devuelve con `variant_inventory={}` y `ProductContextService` lo guarda 5 min en Redis. F-05 responde entonces como si no hubiera datos ("contacta con soporte") y R-40b no puede escribir la frase. Tambien fallaron 2 consultas de precios (`get_prices_for_products`). Relacionado con R-39 (arranque en frio) | Media (respuestas degradadas tras cada despliegue o arranque) | Registrado 05/12. Opciones: no cachear un contexto sin inventario (o TTL corto); reintentar ante 'Throttled'; en R-40b, si el contexto no trae inventario, usar la consulta de stock de R-40 (`fetch_products_stock`, con su cache de 120 s) (R-40c); que el enriquecimiento del arranque deje margen a las peticiones de clientes |
 | R-50 | **Condiciones de clima y ocasion en la busqueda de productos** ("botas para la nieve", "vestido para una boda en el campo", "algo para la playa") [registrado 05/12, Yasmani]: son atributos del producto, no de la politica (fuera de R-41). El pais donde se usara la ropa ("para ir a Suiza") no es condicion de nada; el clima implicito si podria serlo | Sin medir [H] | Registrado [Y 05/12]. Medir si la busqueda semantica entiende clima y ocasion |
-| R-51 | **El enrutador LLM manda a la base de conocimiento busquedas de producto con condicion de politica, y ahi R-41 no actua** [V, sondas y logs de R-41 06/12, 7.86]: (1) "botas marrones con envio gratis y devolucion gratis" (deteccion `kb:unknown`, T5p): `product_search` 3/3 a las 00:41-00:43 y `policy_shipping` 3/3 a las 00:54-00:56, con el mismo prompt del enrutador (`8691b7537ae8`), modelo y temperatura 0; la respuesta es la pagina de envios entera, sin las botas ni las devoluciones. (2) "a coat i can exchange for another size": la deteccion dice `kb:policy_return` y el enrutador lo cambia a `account_modifications` (3/3 antes y despues) | Media (la clienta pierde la busqueda de producto o recibe la pagina equivocada) | Registrado 06/12; preexistente (no lo cambia R-41). Opciones a evaluar: que el enrutador pueda devolver producto + tema (idea ya anotada en R-41) o que una consulta con producto nombrado no salga de la ruta de productos; medir la estabilidad del enrutador en el tiempo (aqui el mismo mensaje cambio de etiqueta en 11 minutos) **Diagnostico 06/12 (7.91)** [V]: es sobre todo SISTEMATICO: de 30 busquedas con condicion, 13 nunca llegan a productos en 6 repeticiones (2 tandas a 36 min), 16 siempre, 1 a veces; solo 2 de 119 mensajes cambian de etiqueta mayoritaria entre tandas |
+| R-51 | **El enrutador LLM manda a la base de conocimiento busquedas de producto con condicion de politica, y ahi R-41 no actua** [V, sondas y logs de R-41 06/12, 7.86]: (1) "botas marrones con envio gratis y devolucion gratis" (deteccion `kb:unknown`, T5p): `product_search` 3/3 a las 00:41-00:43 y `policy_shipping` 3/3 a las 00:54-00:56, con el mismo prompt del enrutador (`8691b7537ae8`), modelo y temperatura 0; la respuesta es la pagina de envios entera, sin las botas ni las devoluciones. (2) "a coat i can exchange for another size": la deteccion dice `kb:policy_return` y el enrutador lo cambia a `account_modifications` (3/3 antes y despues) | Media (la clienta pierde la busqueda de producto o recibe la pagina equivocada) | Registrado 06/12; preexistente (no lo cambia R-41). Opciones a evaluar: que el enrutador pueda devolver producto + tema (idea ya anotada en R-41) o que una consulta con producto nombrado no salga de la ruta de productos; medir la estabilidad del enrutador en el tiempo (aqui el mismo mensaje cambio de etiqueta en 11 minutos) **Diagnostico 06/12 (7.91)** [V]: es sobre todo SISTEMATICO: de 30 busquedas con condicion, 13 nunca llegan a productos en 6 repeticiones (2 tandas a 36 min), 16 siempre, 1 a veces; solo 2 de 119 mensajes cambian de etiqueta mayoritaria entre tandas **7.94**: descartada la opcion del lexico de prendas (gana 10, pierde 55 en las 747 grabadas); propuesta: prompt v4 del enrutador (solo cambia la definicion de product_search), **aprobada [Y 06/12] con criterios (a)-(d); medida (7.96)**: (a) 78,3 % < 90 % (no cumple), (b) 0/55, (c) 0 perdidas y 12 ganancias, (d) igual. **v5 aprobada [Y 07/12] con los mismos criterios y medida (7.98): cumple (a) 91,7 %, (b) 0/55, (c) 1 perdida y 13 ganancias, (d) igual. v5 congelado**. **Validacion con conjunto independiente nuevo (7.100): v5 NO cumple** ((a) 75,0 % < 90 %; (b) 4 post-compra a productos, igual que v3; (d) 93,1 % < 96,6 %). No se despliega; decision sobre el siguiente paso pendiente [Y] |
 | R-52 | **Preguntas por la guia de tallas que el detector manda a la busqueda de productos** [V, conjunto independiente R-47, 7.90]: "tienen guia de tallas para los pantalones? estoy entre la 38 y la 40", "donde puedo ver la tabla de medidas de las faldas?", "bonjour ou je peux trouver le guide des tailles svp" van a productos (MiniLM 0,61; reglas 0,50); el enrutador no se consulta en la ruta de productos (T5p, regla 2) aunque las etiqueta `product_sizing` 3/3 | Baja (no hay dato falso: la clienta ve productos en vez de la guia) | Registrado 06/12; preexistente. Posible arreglo: reglas para "guia/tabla de tallas", "guide des tailles", "size chart" |
 | R-53 | **"24h" no cuenta como fecha en R-41** [V, laboratorio 06/12]: en "bolso de piel... entrega en 24h en Madrid, es posible?" `has_date_reference` no reconoce "24h" / "48h" como un plazo, asi que el parrafo de plazos no anade "La politica no indica fechas de entrega concretas...". No dice nada falso (da los plazos de la pagina: prioritario 1-2 dias habiles) | Baja | Registrado 06/12 (anotado como mejora menor en la conversacion del 06/12 y omitido en el DCT hasta que Yasmani lo pregunto). Arreglo: anadir "\d+ ?h", "en 24 horas", "within 24 hours", "sous 48h" a los patrones |
+| R-54 | **Preguntas post-compra que el detector manda a la busqueda de productos** [V, validacion de R-51 07/12, 7.100]: "quiero devolver el vestido verde q compre la semana pasada, no me queda bien", "ma robe rouge est arrivee dechiree au niveau de la couture, je fais quoi", "je voudrais annuler ma commande du jean, jviens de la passer", "can i cancel the sunglasses from my order from an hour ago?" van a productos (MiniLM 0,53-0,58 o reglas 0,50); con T5p el enrutador no se consulta en la ruta de productos (regla 2), aunque las etiqueta bien (policy_return, policy_warranty, account_modifications) 2/2. 4 de 29 preguntas post-compra del conjunto (14 %) | Alta (la clienta que quiere devolver o reclamar recibe una lista de productos) | Registrado 07/12; preexistente (igual con v3 y v5) **Diseno (7.101)**: consultar al enrutador en la ruta de productos cuando la decision no es segura y la confianza es baja, y cambiar de ruta SOLO si el enrutador dice una pagina post-compra. **Implementado y congelado (7.102)**: variante A, < 0,60, interruptor `INTENT_ROUTER_CHECK_POST_PURCHASE`; criterios (a)/(b) reformulados y conjunto v1 congelado (7.103); **validacion independiente: CUMPLE (7.104)**; comprobacion de compra para devoluciones: desarrollo CUMPLE (7.105-7.106); conjunto independiente congelado (7.107); **validacion NO CUMPLE (b1) (7.108)**: compras con cambio de talla salen por cambios de pedido; **decision [Y 08/12]: ampliar la comprobacion de compra a cambios de pedido y ajustar su prompt (7.109)**; codigo v2 y paquete de desarrollo listos (7.110); **desarrollo v2 CUMPLE (7.111)**; **validacion "cambiar" NO CUMPLE (a) (7.113)**: el enrutador manda los cambios de algo ya recibido a cambios de pedido (R-56); paginas de Shopify comprobadas: la de cambios de pedido remite a devoluciones (7.114); **decision [Y 09/12]: pregunta de momento con tres respuestas**; codigo y paquete de desarrollo listos (7.115); desarrollo v1 NO CUMPLE (D1) por preguntas generales de politica; prompt v2 listo (7.116); **desarrollo v2 CUMPLE (7.117)**; pendiente: validacion independiente |
+| R-55 | **Preguntas posventa que el detector manda a la busqueda de productos CON confianza (0,60-0,83)** [V, validacion r54c 08/12, 7.108]: 9 de 81 devoluciones del conjunto, p. ej. "jle garde pas ce manteau, il me fait trop gros, remboursement stp" (0,83), "me llego el bolso con la cremallera rota, quiero mi dinero" (0,70). R-54 no las consulta (umbral 0,60). Muchas otras devoluciones van a paginas equivocadas de la base de conocimiento (tallas, material, unknown). Causa raiz en el detector, no en R-54 | Media [H: por medir con trafico real] | Registrado [08/12]; despues de R-54. Idea [H]: ejemplos reales de los logs de R-54 (`applied=yes`) para el detector |
+| R-56 | **El enrutador v3 confunde "cambiar algo ya recibido" con "cambiar un pedido"** [V, validacion r54e 09/12, 7.113]: en 130 de 180 respuestas (72 %) etiqueta account_modifications mensajes como "my ballet flats pinch my toes, could i get the next size up instead?" (deberia ser devoluciones/cambios). Afecta a R-54 y a la ruta de la base de conocimiento con T5p (hoy en produccion) | Media [H: por medir en la ruta KB] | Registrado [09/12] |
+| R-57 | **La politica no dice si hay cambios directos de talla o color** [V, Shopify 09/12, 7.114]: "¿Como devolver un producto?" y "Cancelaciones y Modificaciones de Pedidos" solo describen devolucion con reembolso. Preguntas como "¿lo puedo cambiar por una M?" no tienen respuesta exacta en la base de conocimiento | Media | Registrado [09/12]; decision de contenido de la tienda [Y]: o se anade la politica de cambios, o el chat dice "la politica no indica cambios directos" |
+| R-58 | **Compras cortas sin verbo de compra que la pregunta de momento lee como devolucion** [V, desarrollo r54f v2 09/12, 7.117]: "sac a main remboursable sous 30 jours ?", "pulls en cachemire retour gratuit stp" -> return_exchange. Yasmani [Y 09/12]: son consultas frecuentes y necesitan atencion. En el desarrollo ninguna paso por la pregunta (0 de 97 compras consultadas salieron de productos); el riesgo esta en mensajes nuevos. Si pasan por la pregunta, la clienta recibe la pagina de devoluciones (informacion correcta) en lugar de productos + parrafo de R-41: se pierde mostrar el producto, no se da un dato falso | Media-alta (frecuentes) | **Medido 09/12 (7.119)**: R-54 solo consulta 2 de 57; HOY 84 de 114 respuestas van a devoluciones, 18 a cambios de pedido (pagina equivocada) y 12 a productos: el origen esta antes de R-54 (detector y enrutador en la ruta de la base de conocimiento, como R-51). Plan inicial: medido aparte en la validacion r54g con el criterio (b1-c) (57 de 108 compras con condicion son cortas). Si (b1-c) no cumple, se corrige antes del despliegue de R-54; si cumple, se sigue en los logs de produccion (`moment=return_exchange` con texto sin pronombre de posesion ni verbo de recepcion) **09/12 [Y]**: se aborda con la pregunta de momento en ambas rutas (7.120, DCT nuevo `DCT_Pregunta_Momento_Ambas_Rutas_09122026.md`) |
 | R-26 | **El servicio de embeddings usa un modelo que Liquid marca como obsoleto**: `LiquidAI/LFM2-ColBERT-350M` (`colbert_retriever.py` L27); sucesor `LFM2.5-ColBERT-350M` [V, liquid.ai/models]. Los pesos se descargan al construir la imagen (Dockerfile L58) y en ejecucion no hay descarga: no afecta al servicio actual [V]. La proxima construccion de la imagen depende de que Hugging Face siga sirviendo los pesos obsoletos [H] | Baja | Registrado. "Retirar el codigo LFM" (R-8) no incluye esta parte: la fase C de ColBERT esta activa (`LFM_COLBERT_ENABLED=true`) |
 
 Observaciones:
@@ -4203,6 +4208,811 @@ tu talla seria M segun nuestra guia...".
 **R-47 validado y cerrado.** El push lo hace Yasmani despues del commit de este cierre. Pendiente relacionado:
 propuesta B (el prompt de tallas no puede afirmar existencias), con R-19.
 
+### 7.94 R-51: la opcion del lexico de prendas, descartada; propuesta de prompt v4 (06/12) [V]
+
+**Contexto**: R-47 cerrado y subido (`58a4d37` = origin). Siguiente: R-51 (el enrutador LLM manda a la pagina de
+politica compras con condicion: "botas con envio gratis tenéis?").
+
+**Opcion de codigo evaluada y descartada** [V, simulacion en el laboratorio sin coste]: "si la ruta final es una
+pagina de politica y el mensaje nombra una prenda (lexico generico es/en/fr de 80 palabras, no ajustado a los casos),
+ir a productos".
+- En el conjunto de R-51 parece perfecta: G3 17 -> 30 de 30, sin cambios en G1, G2 y G4.
+- En las 747 consultas grabadas cambiaria 65: **gana 10 y pierde 55**. Las perdidas son preguntas sobre una prenda que
+  la clienta YA compro: garantia ("La suela de mis zapatos se despegó a los 70 días, ¿lo cubre la garantía?"),
+  devoluciones ("compre unos jeans y no me quedan, como me devuelven el dinero?"), pedidos ("pedi un abrigo la semana
+  pasada y todavia no me llega nada") y reposiciones ("la chaqueta azul se agotó, van a reponerla?").
+- La diferencia entre "quiero comprar botas con envio gratis" y "mis botas llegaron rotas" no esta en las palabras sino
+  en la intencion (comprar frente a algo ya comprado). Eso lo distingue un modelo de lenguaje, no una lista.
+- El conjunto de R-51 no tenia ningun control post-compra con prenda: por eso la opcion parecia perfecta en el.
+  El proximo conjunto independiente lo debe incluir.
+
+**Catalogo de la tienda** (Shopify, lectura 06/12): 37 tipos de producto (VESTIDOS LARGOS/MIDIS/CORTOS, CHAQUETAS,
+ZAPATOS, CARTERAS, FALDAS, PANTALONES...) y 3045 productos. Las clientas piden tambien cosas que la tienda no tiene
+(botas, zapatillas, abrigos): un lexico sacado solo del catalogo cubriria aun menos.
+
+**Propuesta: prompt v4 del enrutador** (pendiente [Y]). Mismo procedimiento que v2 y v3: solo cambia UNA definicion,
+la de `product_search`; las demas etiquetas, el orden y la plantilla no cambian. Texto propuesto:
+"The customer wants to find, browse or buy products, including 'do you have X (in size/color Y)?', outfit or styling
+advice, gift ideas, and product requests with conditions such as size, color, price, occasion, fast delivery, free
+shipping, delivery to a country or by a date, or free returns or exchanges (the store adds its policy to the
+products). Not a question about a store policy alone, and not a question about an item the customer already bought
+or ordered."
+Fuera de alcance de este cambio: G-g3_es_02 ("busco un abrigo de invierno que tenga envio gratis a domicilio") la
+decide una regla segura de envios (0,80) y no llega al enrutador; se mide aparte (1 de 30).
+
+### 7.95 R-51: prompt v4 y criterios aprobados; medicion preparada (06/12) [V]
+
+**Decisiones [Y 06/12]**: texto de v4 (7.94) y criterios:
+- (a) compras con condicion (G3 del conjunto de R-51): >= 90 % a productos por repeticion (hoy 55,6 %);
+- (b) trampas post-compra: ninguna de las 55 preguntas sobre algo ya comprado (garantia, devoluciones, pedidos,
+  reposiciones) va a productos en ninguna repeticion;
+- (c) resto de las 747 grabadas: como mucho 5 mensajes que aciertan con v3 y fallan con v4, menos que los que pasan a
+  acertar, cada uno revisado;
+- (d) politica sin compra (G4): no peor que v3.
+Si cumple: conjunto independiente NUEVO (Perplexity + Gemini, con trampas post-compra), generado despues de congelar
+v4; despues, despliegue.
+
+**Congelado ANTES de medir** (laboratorio):
+- Prompt v4 en `r32_m4_llm.py` (`752d2b6a…`): solo `TOPICS_V4["product_search"]`; sha256 del prompt `c4295263…`
+  (v3: `8691b753…`).
+- `trampas_postcompra_r51.json` (`61834678…`, 55 mensajes: las perdidas del lexico de 7.94).
+- `puntuar_r51_v4.py` (`70c38cef…`): ruta final con las funciones REALES de produccion (T5p + R-47 A); probado
+  pasando las etiquetas de v3 como si fueran v4: 0 cambios en todo (como debe).
+- Los 9 conjuntos de las 747 grabadas, comprobados: cubren exactamente las 747 consultas con etiqueta de v3.
+
+**Paquete** (`r51_v4_06122026\pkg`, 13 ficheros comprobados en el equipo): `r51_1_llm_v4.ps1` (`d3299c00…`), 866
+mensajes x 2 repeticiones = 1732 llamadas (~0,35 USD). Probado con OpenRouter simulado.
+
+### 7.96 R-51: resultado del prompt v4 y propuesta de v5 (06/12) [V]
+
+**Medicion** (`r51_v4_llm.jsonl` `fa12a1a4…`, 1732 llamadas, 0 errores, 3 invalidas, p50 813 ms, 0,39 USD).
+Puntuacion con `puntuar_r51_v4.py` congelado:
+
+| Criterio | v3 (hoy) | v4 | Veredicto |
+|---|---|---|---|
+| (a) G3 compras con condicion a productos, >= 90 % | 100/180 (55,6 %) | 47/60 (78,3 %) | **No cumple** |
+| (b) 55 trampas post-compra: ninguna a productos | — | 0 de 55 | Cumple |
+| (c) resto de las 747: <= 5 pasan a fallar y menos que las que pasan a acertar | — | 0 pasan a fallar, 12 pasan a acertar | Cumple |
+| (d) G4 politica sin compra, no peor | 168/180 (93,3 %) | 56/60 (93,3 %) | Cumple |
+
+- Ganancias de (c): compras con envio gratis ("tenis con envio gratis", "je veux des baskets avec livraison
+  gratuite"), compras con material ("vous avez des t-shirts en coton bio ?", "got any stain-resistant trousers?"),
+  "¿hay stock de las botas negras en 39?", "Mi paquete debía llegar ayer y no ha llegado" (a pedidos) y una de garantia.
+  Ninguna perdida en las 747.
+- Lo que v4 no arregla en G3 (7 de 30 mensajes): las condiciones de **cambio o devolucion** ("algun conjunto de lino
+  que pueda cambiar de talla sin costo si me queda chico?", "any swimsuits I can exchange for another size if they
+  dont fit?", "sac a main remboursable sous 30 jours ?") siguen yendo a devoluciones; "des baskets livrables en
+  Belgique ?" y "vous avez des bottes avec livraison gratuite ?" (1 de 2) a envios; "quiero comprar un bolso de piel
+  pero con entrega en 24h en Madrid, es posible?" a envios (nivel aceptable); "busco un abrigo de invierno que tenga
+  envio gratis a domicilio" no llega al enrutador (regla segura, fuera de alcance, anotado antes de medir).
+- 3 respuestas invalidas: el modelo contesto `product_warranty` (no es una etiqueta) a "¿Cuánto cobran por reparar un
+  zapato?"; con una etiqueta invalida se mantiene la ruta de hoy.
+
+**Decision necesaria [Y]**: (a) no se cumple y el criterio no se cambia. Propuesta: una iteracion v5 sobre el mismo
+conjunto de desarrollo (747 + 119), con los mismos criterios, y despues la validacion con un conjunto independiente
+nuevo. v5 solo cambia otra vez la definicion de `product_search`: las condiciones de devolucion/cambio/reembolso y de
+entrega a un pais se expresan como "se puede devolver/cambiar/reembolsar" (no solo "gratis"), y se anaden dos
+ejemplos de compra y dos de politica sola con prendas y frases que NO estan en ningun conjunto (comprobado):
+"a belt that ships for free", "a skirt I can exchange if it does not fit"; "what is your return window?",
+"how much does shipping to Canada cost?".
+
+### 7.97 R-51: prompt v5 aprobado y medicion preparada (07/12) [V]
+
+**Decision [Y 07/12]**: seguir con v5 con el texto propuesto en 7.96 y los mismos criterios (a)-(d).
+
+**Congelado ANTES de medir**:
+- `r32_m4_llm.py` (`122baf81…`): `TOPICS_V5["product_search"]` con la condicion como posibilidad ("products that
+  ship for free, can be delivered to a country or by a date, or can be returned, refunded or exchanged") y 4 ejemplos
+  inventados ("a belt that ships for free", "a skirt I can exchange if it does not fit"; "what is your return
+  window?", "how much does shipping to Canada cost?"), comprobados ausentes de todos los conjuntos. Prompt v5 sha256
+  `3f256746…`; comprobado que el resto del prompt es identico a v4.
+- `puntuar_r51_v5.py` (`a96430f9…`): el de v4 con la version del prompt como parametro (mismos criterios y calculo);
+  probado con las etiquetas de v3: 0 cambios.
+
+**Paquete** (`r51_v5_07122026\pkg`, 13 ficheros comprobados en el equipo): `r51_2_llm_v5.ps1` (`4957b014…`), 866
+mensajes x 2 = 1732 llamadas (~0,40 USD). Probado con OpenRouter simulado.
+
+### 7.98 R-51: v5 cumple los cuatro criterios en desarrollo; v5 congelado (07/12) [V]
+
+**Medicion** (`r51_v5_llm.jsonl` `976dc543…`, 1732 llamadas, 0 errores, 1 invalida, p50 806 ms, 0,43 USD).
+Puntuacion con `puntuar_r51_v5.py` congelado:
+
+| Criterio | v3 (hoy) | v4 | v5 | Veredicto v5 |
+|---|---|---|---|---|
+| (a) G3 compras con condicion a productos, >= 90 % | 55,6 % | 78,3 % | **91,7 %** (55/60) | Cumple |
+| (b) 55 trampas post-compra: ninguna a productos | — | 0 | **0** | Cumple |
+| (c) resto de las 747: <= 5 pasan a fallar y < las que pasan a acertar | — | 0 / 12 | **1 / 13** | Cumple |
+| (d) G4 politica sin compra, no peor | 93,3 % | 93,3 % | **93,3 %** | Cumple |
+
+- La perdida de (c): "is the grey hoodie available in L?" pasa a `product_availability` (pagina de reposiciones).
+  Con v3 ya era inestable (1 de 2 repeticiones en `product_availability`, 7.88); con v5, 2 de 2. Revisada: es una
+  pregunta de stock que ahora va a la pagina de reposiciones en vez de a productos. No da un dato falso, pero la
+  clienta no ve las sudaderas. Se anota para el conjunto independiente (grupo de controles).
+- Ganancias nuevas frente a v4: "I'm looking for a dress I can return if it doesn't fit", "a dress I can return if
+  it doesnt fit", "un bikini livré avant samedi", "looking for a waterproof jacket I can machine wash".
+- G3 sin productos con v5 (3 de 30): "busco un abrigo de invierno que tenga envio gratis a domicilio" (regla segura,
+  fuera de alcance), "des baskets livrables en Belgique ?" (1 de 2) y "sac a main remboursable sous 30 jours ?".
+- La respuesta invalida: otra vez `product_warranty` para "Combien facturez-vous pour réparer une chaussure ?"
+  (se mantiene la ruta de hoy).
+
+**v5 congelado**: prompt sha256 `3f256746…` (`r32_m4_llm.py` `122baf81…`). Desde aqui no se cambia. Siguiente:
+validacion con un conjunto independiente NUEVO (Perplexity + Gemini), generado ahora, con trampas post-compra, y
+criterios fijados antes de medir.
+
+### 7.99 R-51: conjunto independiente de validacion y criterios (07/12) [V]
+
+**Criterios de validacion [Y 07/12]** (fijados antes de medir; v3 y v5 sobre el conjunto nuevo, 2 repeticiones cada
+uno, para tener la linea base del mismo dia):
+- (a) H1 compra con condicion: >= 90 % de las respuestas a productos con v5;
+- (b) H2 post-compra con prenda: mensajes que van a productos con v5 no mas que con v3, y como mucho 2, cada uno
+  revisado;
+- (c) H3 politica sin producto y (d) H4 busqueda sin condicion: no peor que v3.
+
+**Conjunto** (Gemini `49b76892…`, Perplexity `da19efad…`): limpieza mecanica con `limpiar_conjunto_r51v.py`, con
+las reglas de R-47 y una nueva anunciada antes de revisar el contenido: se descartan los mensajes que copian un ejemplo
+del texto de generacion. Descartados 2 (P-H2-es-1 "mis botas llegaron con la suela despegada, q hago?" y P-H4-es-1
+"tienen la sudadera gris en L?"). Quedan **118** (H1 30, H2 29, H3 30, H4 29): `r51_validacion_v0_sin_revisar.json`
+`43edf055…`. Etiquetas pendientes de la revision de Yasmani (`revision_etiquetas_r51v.md`).
+
+**Congelado antes de medir**: `puntuar_r51_validacion.py` (`8823f542…`, funciones reales de produccion; probado con
+datos sinteticos). **Paquete** (`r51_validacion_07122026\pkg`, 8 ficheros comprobados en el equipo):
+`r51v_1_enrutado.ps1` (detector en el venv) y `r51v_2_llm.ps1` (v3 y v5, 472 llamadas, ~0,11 USD). Probado con
+OpenRouter simulado.
+
+### 7.100 R-51: validacion de v5 con el conjunto independiente nuevo: NO cumple (07/12) [V]
+
+**Conjunto congelado** tras la revision de Yasmani [Y 07/12]: `r51_validacion_v1.json` (`55a03cab…`, mismos textos que
+v0). Dos niveles (ideal `product_search`, aceptable la pagina) en 11 mensajes de H1 que terminan preguntando si es
+posible (8 con `policy_shipping`, 3 con `policy_return`) y en P-H4-en-5 "is the straw tote bag back in stock"
+(aceptable `product_availability`). Los criterios no cambian ((a) cuenta solo productos).
+
+**Grabacion** (Windows, 07/12): detector `r51_validacion_enrutado.jsonl` (`a4fe8cb0…`); v3 (`345528c0…`) y v5
+(`a28348f6…`), 236 llamadas cada uno, 0 errores, 0 invalidas.
+
+| Criterio | v3 (hoy) | v5 | Veredicto |
+|---|---|---|---|
+| (a) H1 compra con condicion a productos, >= 90 % | 30/60 (50,0 %) | 45/60 (75,0 %) | **No cumple** |
+| (b) H2 post-compra a productos: v5 <= v3 y <= 2 | 4 mensajes | 4 mensajes (los mismos) | **No cumple** tal como esta escrito (v5 = v3; el "<= 2" no) |
+| (c) H3 politica sin producto, no peor | 60/60 | 60/60 | Cumple |
+| (d) H4 busqueda sin condicion, no peor | 56/58 (96,6 %) | 54/58 (93,1 %) | **No cumple** |
+
+- (a) En desarrollo v5 dio 91,7 %; con mensajes nuevos, 75,0 %. Las condiciones de **envio** (gratis, a un pais, antes
+  de una fecha) ya funcionan: 16 mensajes pasan a productos ("busco un vestido midi satinado pa una boda pero necesito
+  q llegue antes del viernes a valencia", "Bonjour, je cherche des baskets blanches avec livraison gratuite"). Las de
+  **devolucion, reembolso o cambio** formuladas como pregunta siguen yendo a devoluciones ("want to buy a silk slip
+  dress for prom, if it doesnt suit me can i return it for a full refund?", "pulls en cachemire retour gratuit stp").
+  **Sobreajuste**: la mejora del conjunto de desarrollo no se traslada entera a mensajes nuevos.
+- (b) Los 4 mensajes van a productos con v3 y con v5 porque el DETECTOR los manda alli y con T5p el enrutador no se
+  consulta en la ruta de productos; el enrutador los etiqueta bien. No es de v5: es **R-54** (nuevo). Error mio, por
+  tercera vez (R-41 (a), R-47 (b)): el "<= 2" era un umbral absoluto sobre algo que v5 no controla.
+- (d) Regresion real de v5: "vous avez encore le sweat gris oversize en taille L?" pasa de productos (v3, 2/2) a la
+  pagina de reposiciones (v5, 2/2). Es el mismo efecto que "is the grey hoodie available in L?" en desarrollo:
+  v5 empuja las preguntas de stock con "encore / still / back" hacia `product_availability`.
+
+**Conclusion**: v5 no se despliega (incumple (a) y (d), que si controla). R-51 sigue abierto. Retocar el prompt otra
+vez sobre este conjunto lo contaminaria; las condiciones de devolucion formuladas como pregunta son ambiguas por
+naturaleza para una sola etiqueta. Alternativa a estudiar [H]: separar la decision en dos preguntas (¿que pagina? y
+¿quiere ademas comprar productos?), y en ese caso responder con productos + el parrafo de R-41.
+
+### 7.101 R-54: diseno con los datos grabados (07/12) [V, simulacion sin coste]
+
+**Orden [Y 07/12]**: R-54 antes que el rediseno de R-51 y el extractor v2.
+
+**Datos**: 984 mensajes con detector grabado en Windows y etiqueta del enrutador (747 grabados + 119 del conjunto de
+R-51 + 118 de su validacion); 261 van hoy a la ruta de productos. Ruta final calculada con las funciones reales de
+produccion (`simular_r54.py`).
+
+**Opcion directa: consultar al enrutador en la ruta de productos y obedecerle siempre** (como en las demas rutas):
+- con v3 (produccion): gana 36, **pierde 33**; las perdidas son compras con condicion que v3 manda a una pagina (las
+  de R-51: "busco un vestido q pueda devolver si no me queda bien", "quiero unas zapatillas con envío gratis") y
+  compras con condicion de material que manda a materiales ("quiero camisas que no se arruguen", "quiero un abrigo q
+  no pique, xq tengo piel sensible"). Descartada.
+- con v5: gana 65, pierde 14 (sobre todo las de material). Pero v5 no paso su validacion (7.100). Descartada.
+
+**Opcion asimetrica (propuesta)**: en la ruta de productos, si la decision del detector no es segura (no es regla con
+confianza >= 0,8) y su confianza es baja, se consulta al enrutador (v3, el de produccion) y **solo se cambia de ruta si
+el enrutador dice una pagina post-compra**; cualquier otra etiqueta deja la busqueda de productos como hoy.
+
+| Variante | Umbral | Consultas extra (de 261) | Gana | Pierde | Post-compra que siguen en productos |
+|---|---|---|---|---|---|
+| A: pedidos, cambios de pedido, garantia y devoluciones | < 0,60 | 152 (58 %) | 15 | 3 | 0 |
+| A | < 0,70 | 223 (85 %) | 18 | 4 | 0 |
+| B: sin devoluciones | < 0,60 | 152 (58 %) | 10 | 0 | 1 |
+| B | < 0,70 | 223 (85 %) | 12 | 0 | 1 |
+
+- Ganancias de A: "quiero devolver el vestido verde q compre la semana pasada", "ma robe rouge est arrivee dechiree",
+  "je voudrais annuler ma commande du jean", "can i cancel the sunglasses from my order", "Se me descosió una costura a
+  la semana de comprar un vestido, ¿lo cubre la garantía?", "dress is too small, can i send it back? never worn".
+- Perdidas de A (3 con < 0,60): compras con condicion de devolucion ("busco un vestido q pueda devolver si no me queda
+  bien", "je cherche une robe que je peux retourner si elle ne me va pas", "any sandals with free returns?"): pasan de
+  productos + parrafo de R-41 (ideal) a la pagina de devoluciones (aceptable). No dan ningun dato falso.
+- B no pierde nada pero deja en productos "quiero devolver el vestido verde q compre la semana pasada".
+- **Coste**: la consulta al enrutador va en serie antes de la busqueda (FASE 1.5): ~0,8 s mas en cada consulta extra.
+  Hacerla en paralelo con la busqueda evitaria el coste, pero toca el flujo principal del handler (mas riesgo).
+
+**Pendiente [Y]**: variante (A o B), umbral, aceptar el coste en serie o no, y criterios. Despues: conjunto
+independiente nuevo centrado en post-compra (el de la validacion de R-51 ya se ha usado para disenar).
+
+### 7.102 R-54: revision del diseno, implementacion congelada y criterios a revisar (07/12) [V]
+
+**Peticion [Y 07/12]**: reflexionar si la solucion es optima y mantenible antes de construir; si lo es, continuar
+(variante A, umbral < 0,60, consulta en serie con interruptor).
+
+**Revision contra el codigo real** (`llm_intent_router.py` y el handler, HEAD `58a4d37`):
+- **El umbral 0,60 no es arbitrario** [V]: las 152 consultas son TRANSACTIONAL; 91 tienen exactamente 0,50 (el valor
+  por defecto de las reglas cuando ninguna coincide: "sin pruebas"), 49 son MiniLM y 12 sklearn entre 0,50 y 0,60.
+- **Defecto latente que la simulacion no podia ver** [V]: despues del enrutador, el handler solo entra en la rama
+  informativa con `confidence >= umbral` (0,70 para INFORMATIONAL de reglas). Un mensaje de la ruta de productos puede
+  estar por debajo; cambiarle solo la intencion dejaria el cambio sin efecto, en silencio. En los 984 mensajes no
+  ocurre (todas las consultas tienen umbral 0,50 y confianza >= 0,50), pero el codigo no debe depender de eso: al
+  cambiar, la confianza sube hasta el umbral (la original queda en `reasoning`). Comprobado con una mutacion: sin esa
+  linea fallan 2 pruebas, una del handler de extremo a extremo.
+- **Puerta aparte, no se toca la regla (2)**: `should_check_product_route` + `apply_post_purchase_decision` son nuevas;
+  `should_route_with_llm` y `apply_router_decision` no cambian (las pruebas de R-38 y R-47 siguen igual). Las dos
+  puertas son excluyentes (prueba): un mensaje nunca se consulta dos veces.
+- **Fallo = productos, como hoy**: error, tiempo agotado (3 s) o corte abierto (compartido con T5p) no cambian la ruta.
+- **Contar en produccion**: linea propia `intent_llm_router_post_purchase applied=yes|no label=... route=...`; la
+  metrica `route=topic` cuenta tambien paginas no aplicadas (p. ej. policy_shipping). Las consultas de R-54 se
+  distinguen en `intent_llm_router ... before=products` (sin R-54, T5p nunca consulta esa ruta).
+- **No es optimo en latencia**: ~0,8 s mas en ~58 % de las busquedas de productos (medido en los grabados). Se acepta
+  por ahora (tienda sin trafico); la consulta en paralelo con la busqueda queda como mejora si (d) lo pide.
+- **Acoplamiento**: R-54 depende de como etiqueta el prompt v3 las preguntas post-compra. Cualquier cambio del prompt
+  del enrutador (rediseno de R-51) debe volver a medir el conjunto de R-54, que pasa a ser de regresion.
+- **Alternativas descartadas**: lexico multilingue de post-compra en el detector (leccion del lexico de R-51: la misma
+  palabra significa lo contrario en una compra); reentrenar MiniLM (impacto en todas las rutas, mas dificil de
+  validar). Los logs de R-54 (`applied=yes`) daran ejemplos reales para arreglar el detector en origen mas adelante.
+
+**Hallazgo que afecta al criterio (b) y a la eleccion A/B** [V]: de las 8 consultas que el enrutador etiqueta
+policy_return, A acierta 5 preguntas de devolucion ("Do I have to pay shipping to return something?", "dress is too
+small, can i send it back? never worn", "ou trouver l'etiquette de retour stp", "quiero devolver el vestido verde q
+compre...", "Does processing a return take 5-7 business days?") y pierde 3 compras con condicion de devolucion. Entre
+las compras consultadas con condicion de devolucion o cambio, cambian 3 de 6 (50 %), no "3 de 152". Un conjunto con
+muchas compras de ese tipo haria fallar "como maximo el 5 %" aunque el cambio sea bueno: es otra vez un umbral sobre
+lo que el enrutador no sabe separar (R-51). Las perdidas de A van a la pagina de devoluciones (nivel aceptable, sin
+datos falsos); las de B dejan preguntas de devolucion con una lista de productos (el filtro de reglas de R-41 no las
+detecta; el clasificador LLM de R-41 no se ha medido con ellas). Recomendacion: se mantiene A.
+
+**Implementacion congelada** (laboratorio `r54/code`, copia de HEAD `58a4d37`):
+
+| Archivo | sha256 | Contenido |
+|---|---|---|
+| `src/api/core/llm_intent_router.py` | `854d7c21...` | `POST_PURCHASE_TOPICS`, `PRODUCT_ROUTE_CHECK_CONFIDENCE = 0.60`, `check_post_purchase_enabled()` (env `INTENT_ROUTER_CHECK_POST_PURCHASE`, apagado por defecto), `should_check_product_route`, `apply_post_purchase_decision`, rama nueva en `route_with_llm` |
+| `tests/unit/test_r54_post_purchase_router.py` | `002a674e...` | 62 pruebas (interruptor, puerta, aplicacion asimetrica, subida de confianza, fallos, corte, log sin texto, handler de extremo a extremo, R-38/R-47 sin cambios) |
+
+- Pruebas: 206/206 (R-54 + R-47 + R-38 + R-32).
+- Paridad con la simulacion (`r54/paridad_r54.py`, funciones reales sobre los 984): 152 consultas, 0 diferencias,
+  gana 15, pierde 3, 0 post-compra consultadas en productos.
+- `env-vars.yaml` (`INTENT_ROUTER_CHECK_POST_PURCHASE: "true"`) va en el paquete de despliegue.
+
+**Pendiente [Y]**: aprobar la reformulacion de (a) y (b) (ver respuesta del 07/12) y confirmar A con el dato 5/3;
+despues, conjunto independiente nuevo centrado en post-compra (prompt entregado el 07/12).
+
+### 7.103 R-54: conjunto independiente congelado, puntuador y paquete de medicion (07/12) [V]
+
+**Decisiones [Y 07/12]**: variante A confirmada con el dato 5/3 (7.102); criterios (a) y (b) reformulados con su
+denominador; propuestas A-E de la revision de etiquetas aprobadas.
+
+**Criterios fijados antes de medir** (por repeticion; "consultado" = `should_check_product_route` del codigo congelado):
+- (a) Preguntas post-compra consultadas cuyo IDEAL es una pagina post-compra (PC y PP): >= 90 % de las respuestas a
+  una pagina aceptable y ninguna a una pagina equivocada (esto ultimo en todas las preguntas consultadas de PC y PP).
+- (b1) Compras con condicion post-compra consultadas (CD): solo pueden cambiar a la pagina del tema de su condicion;
+  la proporcion que cambia se registra sin umbral (grabados: 3 de 6).
+- (b2) Compras sin condicion consultadas (CA y CN): como mucho el 5 % de las respuestas cambia de ruta.
+- (c) No consultados: misma ruta que hoy. (d) Latencia: en produccion al desplegar.
+
+**Conjunto** (Gemini 120 + Perplexity 120, prompt del 07/12 con grupos PC, CD, CA, PP, CN):
+- Limpieza mecanica (`limpiar_conjunto_r54.py`): reglas de R-51 + "ya visto" incluye el conjunto de validacion de R-51
+  + regla NUEVA de casi-copias (Jaccard de palabras >= 0,60). Descartados 2: G-PP_EN_03 (0,67 con "how long does
+  standard shipping take") y P-PP_EN_04 (0,62 con G-PP_EN_04). v0: 238 mensajes.
+- Revision [Y] (`revision_etiquetas_r54.md` `f148059c...`): (A) quitar 3 casi-copias por debajo del umbral que repiten
+  detalles del laboratorio (P-PC_ES_01, P-PC_EN_01, P-PP_EN_01; las dos primeras eran ejemplos de diseno de R-54);
+  (B) plazos de entrega -> policy_shipping (convencion de todos los conjuntos anteriores), con account_orders aceptable
+  en P-PP_ES_03 y P-PP_EN_03; (C) 48 compras CD con dos niveles (aceptable: policy_return para devolver o cambiar,
+  policy_warranty para garantia); (D) P-PC_ES_06 con policy_return aceptable.
+- **v1 congelado**: `r54_conjunto_v1.json` `1005da34...`, 235 mensajes (PC 94, CD 48, CA 48, PP 21, CN 24).
+
+**Puntuador** `r54/puntuar_r54.py` `4f242800...`: funciones REALES del codigo congelado. Probado con datos
+inventados: con etiquetas al azar falla (a), (b1) y (b2); con un enrutador perfecto cumple todo. **Esta segunda prueba
+encontro un fallo del puntuador antes de medir**: (a) contaba las dos preguntas de plazos con account_orders como
+aceptable, que con un enrutador perfecto ("policy_shipping") se quedan en productos y fallaban. Corregido: (a) solo
+cuenta preguntas cuyo ideal es una pagina post-compra.
+
+**Paquete** (`r54_validacion_07122026\pkg`, sha256 verificados en el equipo): `r54v_1_enrutado.ps1` `9f15391d...`
+(detector de hoy, sin LLM), `r54v_2_llm.ps1` `965e63a5...` (prompt v3 `8691b753...`, 470 llamadas, ~0,11 USD),
+`r32_enrutado_local.ps1` `5bfe488a...` (solo cambia la carpeta de evidencia), `r32_enrutado.py` `16daf427...`,
+`r32_m4_llm.py` `122baf81...`. Probado con pwsh 7 (comprobacion de sha256) y el grabador LLM contra el OpenRouter
+falso: 470 llamadas, 235 mensajes.
+
+### 7.104 R-54: resultado de la validacion independiente - CUMPLE (07/12) [V]
+
+**Ejecucion [Y 07/12, 23:22-23:25]**: `r54v_1_enrutado.ps1` (sha256 de los 7 ficheros del detector OK, versiones de
+produccion, umbral 0,7 desde get_settings) y `r54v_2_llm.ps1` (prompt v3 `8691b753...`, 470 llamadas, 0 errores,
+2 invalidas, p50 1 169 ms, p95 2 275 ms, 0,10 USD). Grabaciones: `r54_validacion_enrutado.jsonl` `f5b8991b...` (235),
+`r54_validacion_v3_llm.jsonl` `5faaec61...` (470). Puntuador congelado `4f242800...`; salida `r54/grab/puntuacion_r54.txt`.
+
+**Consultados** (hoy en productos, no seguros, confianza < 0,60): 51 de 235; son 51 de los 77 que hoy van a
+productos (66 %; en los grabados 58 %). Por grupo: PC 10 de 94, PP 0 de 21, CD 16 de 48, CA 19 de 48, CN 6 de 24.
+
+| Criterio | Resultado | Umbral | |
+|---|---|---|---|
+| (a) post-compra consultadas a pagina aceptable | 20 de 20 respuestas (100 %); 0 a pagina equivocada | >= 90 %; 0 | CUMPLE |
+| (b1) compras con condicion: solo a la pagina de su tema | cambian 20 de 32 respuestas (62,5 %, 10 de 16 mensajes, las dos repeticiones iguales); 0 fuera de su tema | 0 fuera | CUMPLE |
+| (b2) compras sin condicion que cambian | 0 de 50 respuestas | <= 5 % | CUMPLE |
+| (c) no consultados con ruta distinta de hoy | 0 | 0 | CUMPLE |
+| (d) latencia | en produccion | | pendiente |
+
+- **Lo que arregla (PC, 10 mensajes, 20 de 20 respuestas)**: "need a refund on the loafers pls...", "la robe portefeuille
+  ... je voudrais la renvoyer", "the sole of my hiking boots is coming off...", "le suivi indique livre ... jai rien
+  recu", "zapatillas blancas en 38 ... pueden cambiarmelas antes de q salgan?". 8 de 10 con 0,50 (sin pruebas).
+- **Lo que cuesta (CD, 10 de 16 consultadas)**: compras con condicion de devolucion o cambio pasan de ideal (productos
+  + parrafo de R-41) a aceptable (pagina de devoluciones); una con garantia y devolucion va a garantia en una repeticion.
+  Ninguna a una pagina de otro tema. Ideal CD 51 -> 31 de 96 respuestas; aceptable 88 -> 88. Coincide con lo esperado
+  en 7.102 (grabados: 3 de 6).
+- **Informativo** (respuestas aceptables hoy -> con R-54): PC 157 -> 177 de 188; PP, CA y CN sin cambios.
+- **Fuera de alcance**: 3 post-compra siguen en productos sin consultar porque el detector esta mas seguro (0,60-0,78):
+  G-PC_ES_10, G-PC_FR_02, G-PC_FR_04. Las 2 etiquetas invalidas (G-CD_ES_06) son de un mensaje no consultado.
+
+**Siguiente**: paquete de despliegue (una sola variable nueva, `INTENT_ROUTER_CHECK_POST_PURCHASE: "true"`), con
+sondas y criterios de produccion a aprobar por Yasmani antes de construirlo.
+
+### 7.105 R-54: comprobacion de compra para "devoluciones" (08/12) [V]
+
+**Pregunta [Y 08/12]**: 10 de 16 compras consultadas pierden los productos; antes se hablaba de 3. Respuesta: la
+proporcion es la misma (3 de 6 en los grabados, 10 de 16 en un conjunto cargado a proposito con esas compras); el
+"pierde 3" de 7.101 no decia sobre que total. Medido con las grabaciones (respuestas, 2 por mensaje): A arregla 20
+posventa y quita productos a 20 compras; B (sin devoluciones) arregla 14, quita 1 y deja 3 preguntas de devolucion con
+productos (no cumpliria (a): 70 %).
+
+**Decision [Y 08/12]**: tercera opcion, una pregunta corta solo cuando el enrutador dice "devoluciones" en la ruta de
+productos. **Correccion antes de construir** [V]: la idea inicial "¿ya lo compro?" fallaba con preguntas generales que
+A ya acertaba en los grabados ("Does processing a return take 5-7 business days?", "Do I have to pay shipping to return
+something?", "ou trouver l'etiquette de retour stp"): no hay nada comprado y deben ir a la pagina. La pregunta correcta
+es la inversa: **"¿quiere ver o comprar productos ahora?"** (shopping / not_shopping).
+- Solo para devoluciones: si el mensaje se queda en productos, R-41 anade el parrafo de devoluciones (su clasificador
+  detecta la condicion en el 98,4 % de las compras con condicion, 7.83). R-41 no cubre la garantia: la garantia no se
+  comprueba (cambia de pagina como en A).
+- Solo un "not_shopping" explicito cambia de ruta; "shopping", invalid, fallo o corte abierto -> productos (como hoy).
+- Prompt propio, separado del enrutador (el v3 `8691b753...` no cambia); mismo cliente, limite de tiempo y corte.
+- Log: `intent_llm_router_shopping result=...` y `shopping=` en la linea `intent_llm_router_post_purchase`.
+
+**Codigo congelado** (laboratorio `r54/code`): `llm_intent_router.py` `1accee95...` (prompt `b8e96399...`),
+`test_r54_post_purchase_router.py` `bd24184f...` (93 pruebas; 237 con R-47, R-38 y R-32). Mutacion: si la ruta cambia
+sin mirar la respuesta, fallan 7 pruebas (una de extremo a extremo).
+
+**Desarrollo** (`r54/dev`): `r54b_desarrollo.json` `1c05361a...`, 182 mensajes ya vistos que el enrutador manda a
+devoluciones o que hablan de devolver, cambiar o reembolsar (747: 68, R-51 desarrollo 20, R-51 validacion 32,
+validacion R-54 62); verdad: shopping si el ideal es product_search (65), si no not_shopping (117).
+Criterios fijados antes de medir (puntuador `puntuar_r54b_desarrollo.py` `6112fcd9...`, por repeticion):
+- (D1) clasificador: >= 95 % de not_shopping en posventa/politica y >= 95 % de shopping en compras;
+- (D2) donde actua (consultados con v3 = devoluciones; 16 + 25 respuestas): posventa a devoluciones >= 90 % (A: 100 %)
+  y compras en productos >= 90 % (A: 0 %);
+- (D3) R-41 detecta "returns" en >= 90 % de las compras que se quedan en productos.
+Puntuador probado con datos inventados: perfectos cumplen todo, al azar fallan los tres.
+Paquete `r54b_desarrollo_08122026\pkg` (sha256 verificados en el equipo): `r54b_1_desarrollo.ps1` `f9612066...`,
+`r54b_compra_llm.py` `55349bad...` (comprueba el sha256 del prompt; R-41 se importa del repo y se comprueba el suyo,
+`5d93951e...`). Probado de principio a fin con pwsh 7, gcloud falso y OpenRouter falso (364 + 364 llamadas, no
+sobrescribe, para si el paquete cambia). Si (D1)-(D3) cumplen: conjunto independiente nuevo para la validacion.
+
+### 7.106 R-54: comprobacion de compra en desarrollo - CUMPLE (08/12) [V]
+
+**Ejecucion [Y 08/12, 10:54-10:56]**: `r54b_1_desarrollo.ps1`; compra 364 llamadas, 0 errores, 0 invalidas, p50 796 ms,
+p95 1 115 ms, 0,03 USD; R-41 364 llamadas, 0 errores, p50 983 ms, 0,12 USD. Grabaciones `r54b_desarrollo_compra.jsonl`
+`a7693a04...` y `r54b_desarrollo_r41.jsonl` `b0b577cb...`; puntuacion `r54/dev/grab/puntuacion_r54b_desarrollo.txt`.
+
+| Criterio | Resultado | Umbral | |
+|---|---|---|---|
+| (D1) posventa/politica -> not_shopping | 228 de 234 (97,4 %) | >= 95 % | CUMPLE |
+| (D1) compras -> shopping | 128 de 130 (98,5 %) | >= 95 % | CUMPLE |
+| (D2) posventa que pasan a devoluciones (donde actua) | 16 de 16 (100 %; A: 100 %) | >= 90 % | CUMPLE |
+| (D2) compras que se quedan en productos (donde actua) | 25 de 25 (100 %; A: 0 %) | >= 90 % | CUMPLE |
+| (D3) compras que se quedan, con parrafo de devoluciones de R-41 | 25 de 25 (100 %) | >= 90 % | CUMPLE |
+
+Los 4 errores de (D1) (2 respuestas cada uno): tres nunca llegan a la comprobacion porque el enrutador no dice
+devoluciones ("quelle taille dois-je prendre", dos de cambio de direccion -> account_modifications); el cuarto, "sac a
+main remboursable sous 30 jours ?", iria a la pagina de devoluciones (aceptable, igual que con A).
+Es desarrollo (mensajes ya vistos, 41 respuestas donde actua): falta la validacion con un conjunto independiente nuevo.
+
+### 7.107 R-54 con comprobacion de compra: conjunto independiente congelado y paquete de validacion (08/12) [V]
+
+**Criterios aprobados [Y 08/12]** (por repeticion; "consultado" = `should_check_product_route` del codigo congelado):
+- (a) Posventa consultada con ideal posventa (DV, DP, PO): >= 90 % a pagina aceptable y ninguna a pagina equivocada.
+- (b1) Compras con condicion consultadas (CR sin las ambiguas): >= 90 % se quedan en productos; ninguna a otra pagina
+  que no sea devoluciones; R-41 detecta "returns" en >= 90 % de las que se quedan.
+- (b2) Compras sin condicion consultadas (CN): <= 5 % cambian. (c) No consultados: misma ruta. (d) En produccion.
+- Informativos: MX (mixtos) y CR ambiguas; resultados por generador (la comprobacion usa gpt-4.1-mini y un tercio del
+  conjunto lo escribio ChatGPT).
+
+**Conjunto** (prompt del 08/12; Perplexity 120, ChatGPT 120, Gemini 201):
+- Limpieza mecanica (`r54c/conjunto/limpiar_conjunto_r54c.py`), reglas fijadas antes de decidir: formato de ChatGPT
+  ("\" al final de linea, "&#x20;") y de Gemini (idioma del id) sin tocar textos; tope a Gemini (27 DV y 14 DP por
+  idioma en vez de 9 y 7: se conservan los primeros en su orden; 75 descartes); en PO sin tope (un tope por posicion
+  quitaba todos los de garantia); "ya visto" incluye R-54 v1 y el desarrollo r54b; casi-copias >= 0,60 (6 descartes:
+  4 de Perplexity repiten preguntas generales ya vistas, 2 de Gemini se parecen a ChatGPT); texto con su propio id.
+  v0: 360 mensajes (`ced869c8...`).
+- Revision [Y] (`revision_etiquetas_r54c.md` `2bdf6277...`): (A) ninguna casi-copia entre 0,45 y 0,60 se quita;
+  (B) 16 devoluciones de algo roto o defectuoso con policy_warranty aceptable; (C) 5 de articulo o talla equivocada
+  con account_orders aceptable; (D) CR con policy_return aceptable (3 con product_sizing tambien); (E) 9 CR ambiguas
+  (no dicen que quieran comprar; casi todas de ChatGPT) informativas, con las dos etiquetas validas; (F) MX
+  informativos con las dos etiquetas validas.
+- **v1 congelado**: `r54c_conjunto_v1.json` `6e68e8a3...`, 360 mensajes (DV 81, DP 57, CR 108, MX 36, PO 42, CN 36).
+
+**Puntuador** `r54c/puntuar_r54c.py` `e2c06505...` (funciones reales del codigo congelado `1accee95...`; la
+comprobacion grabada de la misma repeticion decide). Probado: enrutador y comprobacion perfectos cumplen todo (b1:
+106 de 106 frente a 51 de 106 sin la comprobacion); al azar fallan (a), (b1) y (b2).
+
+**Paquete** `r54c_validacion_08122026\pkg` (10 ficheros, sha256 verificados en el equipo): `r54c_1_enrutado.ps1`
+`b0a78eb2...` (detector de hoy), `r54c_2_llm.ps1` `fb45e27e...` (enrutador v3, 720 llamadas), `r54c_3_compra.ps1`
+`8efa9ee7...` (comprobacion de compra y R-41, 720 + 720), `r32_enrutado_local.ps1` `d6d6fd6f...` (solo cambia la
+carpeta). Probado con pwsh 7 y los falsos: 720 x 3 llamadas.
+
+### 7.108 R-54 con comprobacion de compra: validacion independiente - NO CUMPLE (b1) (08/12) [V]
+
+**Ejecucion [Y 08/12, 15:45-16:03]**: detector 360 (sha256 de los 7 ficheros OK); enrutador v3 720 llamadas, 0 errores,
+0 invalidas, 0,15 USD; comprobacion de compra 720, 0 errores, 0 invalidas, p50 787 ms, 0,06 USD; R-41 720, 0 errores,
+0,24 USD. Grabaciones (`r54c/grab`): enrutado `747c8ae7...`, v3 `0d6f0fe5...`, compra `af250146...`, R-41 `cc184967...`.
+Puntuador congelado `e2c06505...`; salida `puntuacion_r54c.txt`.
+
+**Consultados**: 56 de 360 (56 de los 82 que hoy van a productos): DV 9, DP 4, PO 3, CR 21, MX 3, CN 16. La
+comprobacion de compra se haria en 53 respuestas (27 mensajes).
+
+| Criterio | Resultado | Umbral | |
+|---|---|---|---|
+| (a) posventa consultada a pagina aceptable | 32 de 32; 0 a pagina equivocada | >= 90 %; 0 | CUMPLE |
+| (b1) compras con condicion que se quedan en productos | 33 de 42 (78,6 %; sin la comprobacion 12 de 42) | >= 90 % | NO CUMPLE |
+| (b1) a otra pagina que no sea devoluciones | 9 (5 mensajes) | 0 | NO CUMPLE |
+| (b1) R-41 con "returns" en las que se quedan | 33 de 33 | >= 90 % | CUMPLE |
+| (b2) compras sin condicion que cambian | 0 de 32 | <= 5 % | CUMPLE |
+| (c) no consultados con ruta distinta | 0 | 0 | CUMPLE |
+
+**Causa** [V]: los 9 fallos son compras con condicion de CAMBIO de talla o ajuste ("I wanna get the ankle boots but
+might need a half size up, can I swap sizes later?", "need a tuxedo jacket for a wedding, is exchange possible if the
+fit is off", "je voudrais prendre un jean flare bleu, ya moyen de changer de taille facilement?", "tailleur pantalon...
+echange possible si la coupe ne va pas?", "je vise une jupe longue en satin, je peux l echanger si la longueur est pas
+bonne?"). El enrutador v3 las etiqueta account_modifications ("cambiar un pedido"), no devoluciones; la comprobacion
+solo se hace para devoluciones, asi que R-54 las manda a la pagina de cambios de pedido. La comprobacion grabada dice
+"shopping" en las 9 y R-41 detecta "returns" en las 9: con la comprobacion tambien en account_modifications se habrian
+quedado en productos con el parrafo de devoluciones. Esto es un analisis a posteriori, no una validacion.
+
+**La comprobacion en si** (todo el conjunto, por repeticion): DV not_shopping 160 de 162; DP 109 de 114; CR shopping
+207 de 216; CN 72 de 72; PO cambios de pedido not_shopping 28 de 32 (fallan "can i change the size on my raincoat order
+from S to M before it ships?" y "Can you change the colour of the knitted vest... before it gets sent out?": el prompt
+habla de devoluciones, no de pedidos ya hechos). Donde actua: 26 de 26 posventa not_shopping y 21 de 21 compras shopping.
+
+**Fuera de alcance**: 9 de 81 DV siguen en productos sin consultar porque el detector esta mas seguro (0,53 solo en
+uno; el resto 0,62-0,83), p. ej. "jle garde pas ce manteau, il me fait trop gros, remboursement stp" (0,83). Candidato
+a mejora del detector (no de R-54).
+
+**Pendiente [Y]**: decidir el siguiente paso (respuesta del 08/12). Este conjunto ya esta visto: pasa a desarrollo.
+
+### 7.109 Decision tras 7.108 y balance del trabajo 05/12-08/12 (08/12) [Y] [V]
+
+**Decision [Y 08/12]**: ampliar la comprobacion de compra a "cambios de pedido" (`account_modifications`) y ajustar su
+prompt para que "cambiar o cancelar un pedido ya hecho" sea not_shopping. Medir en desarrollo con lo ya visto (R-54 v1,
+r54b, r54c) y validar con un conjunto nuevo pequeno centrado en "cambiar" (compras con cambio de talla frente a cambios
+reales de pedido).
+
+**Balance** (observaciones de Claude a peticion de Yasmani):
+- **En produccion y validado**: R-41 (productos + parrafo de la politica: 36/36 sondas, +29 ms) y R-47 A (la pagina de
+  tallas ya no afirma stock; tallas + stock van a productos con la frase de R-40: 4/4, 3/3, 4/4; +617 ms solo en las
+  consultadas). Revision `00357-ffr`.
+- **Descartado con datos**: R-51 v4/v5 (91,7 % en desarrollo, 75 % en validacion independiente: sobreajuste). Evito
+  desplegar una regresion.
+- **En curso**: R-54. El diseno asimetrico arregla todas las preguntas posventa consultadas (20/20 en 7.104, 32/32 en
+  7.108) sin tocar compras normales (0 cambios en ambas). La comprobacion de compra sube las compras con condicion que
+  se quedan en productos de 12 a 33 de 42; falta cerrar la puerta de "cambios de pedido".
+- **Direccion**: se mantiene. Cada paso es pequeno, medible, con interruptor y sin datos falsos (principio de Yasmani).
+  Riesgos a vigilar: (1) latencia acumulada en la ruta de productos (enrutador ~0,8 s + comprobacion ~0,8 s en las
+  consultadas, en serie); (2) complejidad creciente (detector -> enrutador -> comprobacion -> R-41); (3) coste de cada
+  ronda de validacion (medio dia por conjunto independiente).
+- **Gaps**: (a) la causa raiz esta en el detector (R-55): R-54 es un parche encima; (b) los cambios del DCT desde
+  `58a4d37` (7.94-7.109) solo estan en disco, sin commit: van en el proximo paquete; (c) todo se mide con conjuntos
+  sinteticos: sin trafico real, la frecuencia de cada caso es una hipotesis; (d) R-54 depende del prompt v3 del
+  enrutador: los tres conjuntos de R-54 son ya de regresion para cualquier cambio de ese prompt.
+- **Recomendaciones**: (1) terminar R-54 (este paso) y desplegarlo con las sondas y (e1)-(e5) propuestos en 7.104,
+  ampliados a cambios de pedido; (2) commit del DCT en ese mismo paquete; (3) despues, evaluar R-55 con los logs de
+  R-54; (4) seguir el orden acordado: extractor de fichas v2, pequenos (R-52, R-53), y R-49 + R-40c al final;
+  (5) medir la latencia real en produccion antes de decidir si hace falta la version en paralelo.
+
+### 7.110 R-54: comprobacion de compra v2 (devoluciones + cambios de pedido) - codigo y desarrollo (08/12) [V]
+
+**Cambio** (laboratorio `r54/code`): `SHOPPING_CHECK_TOPICS = {policy_return, account_modifications}`; prompt de la
+comprobacion v2 (`d7e12cd4...`, el v1 era `b8e96399...`): menciona cambiar o cancelar un pedido; "shopping" incluye
+cambiar talla o color antes de comprar; "not_shopping" incluye cambiar o cancelar un pedido ya hecho (talla, color,
+direccion, articulos). El prompt v3 del enrutador no cambia (`8691b753...`). Garantia y pedidos siguen sin comprobacion.
+- `llm_intent_router.py` `8d58fc11...`; `test_r54_post_purchase_router.py` `9ad2c198...` (97 pruebas; 241 con R-47,
+  R-38 y R-32). Mutacion: sin account_modifications en la lista fallan 4 pruebas.
+
+**Desarrollo** (`r54d/dev`): `r54d_desarrollo.json` `3d784659...`, 569 mensajes ya vistos (747: 105, R-51 desarrollo
+32, R-51 validacion 42, R-54 v1 98, r54c 292) que el enrutador v3 manda a devoluciones o a cambios de pedido, o que
+hablan de devolver, cambiar, cancelar o reembolsar; cada uno con su decision grabada del detector y sus etiquetas v3.
+Verdad: shopping si product_search es aceptable (172), si no not_shopping (352); 45 informativos (mixtos y compras
+ambiguas de r54c).
+Criterios fijados antes de medir (`puntuar_r54d_desarrollo.py` `11db01d5...`, por repeticion):
+- (D1) >= 95 % not_shopping en posventa/politica, >= 95 % en los cambios reales de pedido y >= 95 % shopping en compras;
+- (D2) donde actua (consultados con v3 = devoluciones o cambios de pedido; 58 + 55 respuestas): >= 90 % posventa a su
+  pagina y >= 90 % compras en productos;
+- (D3) R-41 detecta "returns" en >= 90 % de las compras que se quedan.
+Puntuador probado: perfectos cumplen todo; al azar fallan los tres.
+Paquete `r54d_desarrollo_08122026\pkg` (sha256 verificados en el equipo): `r54d_1_desarrollo.ps1` `3025b863...`,
+`r54d_compra_llm.py` `2ce3a3f4...` (prompt v2 copiado del codigo y comprobado por sha256). Probado con pwsh 7 y los
+falsos (1 138 + 1 138 llamadas). Si cumple: conjunto independiente nuevo pequeno centrado en "cambiar".
+
+### 7.111 R-54: comprobacion de compra v2 en desarrollo - CUMPLE (09/12) [V]
+
+**Ejecucion [Y 09/12, 01:03-01:15]**: `r54d_1_desarrollo.ps1`; compra v2 1 138 llamadas, 0 errores, 0 invalidas, p50
+886 ms, p95 4 005 ms, 0,11 USD; R-41 1 138, 0 errores, p50 960 ms, p95 4 516 ms, 0,37 USD. Grabaciones
+(`r54d/dev/grab`): `r54d_desarrollo_compra.jsonl` `996a7121...`, `r54d_desarrollo_r41.jsonl` `2eb396e2...`.
+
+| Criterio | Resultado | Umbral | |
+|---|---|---|---|
+| (D1) posventa/politica -> not_shopping | 698 de 704 (99,1 %) | >= 95 % | CUMPLE |
+| (D1) cambios reales de pedido -> not_shopping | 174 de 174 (100 %; v1: 28 de 32 en r54c) | >= 95 % | CUMPLE |
+| (D1) compras -> shopping | 338 de 344 (98,3 %) | >= 95 % | CUMPLE |
+| (D2) posventa que cambian a su pagina (donde actua) | 58 de 58 | >= 90 % | CUMPLE |
+| (D2) compras que se quedan en productos (donde actua) | 55 de 55 | >= 90 % | CUMPLE |
+| (D3) R-41 con "returns" en las que se quedan | 55 de 55 | >= 90 % | CUMPLE |
+
+- Errores de (D1), ninguno donde actua: "quelle taille dois-je prendre" (no es de devoluciones); tres compras cortas
+  sin verbo de compra ("sac a main remboursable sous 30 jours ?", "pulls en cachemire retour gratuit stp", "pour offrir
+  : un foulard en laine, cest echangeable apres noel?") -> not_shopping (irian a devoluciones: aceptable); dos
+  devoluciones de algo ya recibido con "swap/exchange for a half size up" -> shopping en una repeticion cada una (se
+  quedarian en productos); una pregunta general "se puede cambiar directamente de talla o hay q devolver y comprar de
+  nuevo?" -> shopping. **Observacion**: la v2 confunde a veces "cambiar de talla" de algo ya recibido con cambiar antes
+  de comprar; a vigilar en la validacion.
+- **Informativo** (no es validacion, r54c ya visto): con las etiquetas v2, el puntuador de r54c da (a) 32/32, (b1) 42 de
+  42 en productos (antes 33), 0 a otra pagina, R-41 42/42, (b2) 0/32, (c) 0: los 5 fallos de 7.108 desaparecen.
+- **Latencia**: p95 de ~4 s en esta ejecucion (01:00, ~2 300 llamadas seguidas; en 7.106 el p95 fue 1,1 s). Es el
+  proveedor, no el codigo; se medira en produccion con (e5).
+
+**Siguiente**: conjunto independiente nuevo centrado en "cambiar" (prompt entregado el 09/12).
+
+### 7.112 R-54 v2: conjunto independiente "cambiar" congelado y paquete de validacion (09/12) [V]
+
+**Conjunto** (prompt del 09/12: CT compra con cambio antes de comprar, CP cambio o cancelacion de un pedido hecho, CV
+cambio de algo ya recibido, CG pregunta general sobre cambios, CN compra normal; Perplexity, ChatGPT y Gemini, 120 cada
+uno, todos respetaron los numeros: el prompt pedia "Respeta exactamente el numero de mensajes de cada grupo"):
+- Limpieza mecanica (`r54e/conjunto/limpiar_conjunto_r54e.py`, reglas de r54c con grupos nuevos y tope por grupo para
+  los tres; "ya visto" incluye r54c y los desarrollos r54b y r54d): 1 descarte, P-CN_FR_01 (0,75 con un mensaje de
+  Perplexity de r54c). Formato de ChatGPT arreglado otra vez sin tocar textos. v0: 359 (`5e829ccf...`).
+- Revision [Y 09/12] (`revision_etiquetas_r54e.md` `5b4f7dca...`): (A) CT con policy_return aceptable (P-CT_EN_05
+  tambien product_sizing); (B) 3 CP que preguntan si ya salio con account_orders aceptable; (C) 3 de cancelar y pedir el
+  dinero con policy_return aceptable; (D) 2 ambiguos informativos ("do u let people cancel after payment goes through?
+  asking before i buy lol"; "No me convence el corte de la chaqueta bomber. La puedo cambiar por el modelo corto?").
+- **v1 congelado**: `r54e_conjunto_v1.json` `c90f42e6...`, 359 mensajes (CT 108, CP 90, CV 90, CG 36, CN 35).
+
+**Puntuador** `r54e/puntuar_r54e.py` `0a30271e...` (adaptado del de r54c; comprueba que el codigo tiene la lista
+{devoluciones, cambios de pedido} y el prompt v2 `d7e12cd4...`). Criterios de 7.111: (a) CP, CV y CG; (b1) CT; (b2) CN;
+(c). Probado: perfectos cumplen todo (b1: 106 de 106 frente a 0 de 106 sin la comprobacion); al azar fallan (a), (b1) y
+(b2).
+
+**Paquete** `r54e_validacion_09122026\pkg` (10 ficheros, sha256 verificados en el equipo): `r54e_1_enrutado.ps1`
+`0dd2fb69...`, `r54e_2_llm.ps1` `b246dc4a...` (enrutador v3, 718 llamadas), `r54e_3_compra.ps1` `536ddbf0...`
+(comprobacion v2 con `r54d_compra_llm.py` `2ce3a3f4...` y R-41, 718 + 718), `r32_enrutado_local.ps1` `6dc5ce34...`.
+Probado con pwsh 7 y los falsos.
+
+### 7.113 R-54 v2: validacion "cambiar" - NO CUMPLE (a); la causa es el enrutador, no la comprobacion (09/12) [V]
+
+**Ejecucion [Y 09/12, 12:22-12:33]**: detector 359 (sha256 OK); enrutador v3 718, 0 errores, 1 invalida, 0,15 USD;
+comprobacion v2 718, 0 errores, 0 invalidas, p50 939 ms, p95 3 929 ms, 0,07 USD; R-41 718, 0 errores, 0,24 USD.
+Grabaciones (`r54e/grab`): enrutado `f3f50e8d...`, v3 `39e3fc04...`, compra `8bdda6fd...`, R-41 `39228cd2...`.
+Puntuador `0a30271e...`; salida `puntuacion_r54e.txt`. Consultados: 63 de 359 (CT 24, CP 13, CV 8, CG 3, CN 15).
+
+| Criterio | Resultado | Umbral | |
+|---|---|---|---|
+| (a) posventa consultada a pagina aceptable | 29 de 46 (63 %) | >= 90 % | NO CUMPLE |
+| (a) a pagina equivocada | 13 (7 mensajes) | 0 | NO CUMPLE |
+| (b1) compras con cambio que se quedan en productos | 48 de 48 (sin la comprobacion: 6 de 48) | >= 90 % | CUMPLE |
+| (b1) a otra pagina / R-41 con "returns" | 0 / 48 de 48 | 0 / >= 90 % | CUMPLE |
+| (b2) compras normales que cambian | 0 de 30 | <= 5 % | CUMPLE |
+| (c) no consultados con ruta distinta | 0 | 0 | CUMPLE |
+
+**La comprobacion v2 acierta todo donde actua** [V]: CT 42 de 42 "shopping"; CP 24 de 24, CV 14 de 14 y CG 4 de 4
+"not_shopping".
+
+**Causa de (a)** [V]: los 13 errores son cambios de algo YA RECIBIDO ("my ballet flats pinch my toes, could i get the
+next size up instead?", "Le sac seau est arrive en orange, mais je le voudrais plutot en noir. C'est possible de faire
+un echange ?") que el enrutador v3 etiqueta "cambios de pedido" (account_modifications) en vez de devoluciones:
+R-54 los manda a la pagina de cambios de pedido. Sin la comprobacion (variante A) el resultado es identico (29 de 46,
+13 equivocadas): **el error ya estaba en R-54 desde 7.101**; los conjuntos anteriores casi no tenian este caso. En TODO
+el grupo CV (no solo consultados), el enrutador v3 dice account_modifications en 130 de 180 respuestas (72 %) y
+policy_return en 39. Los otros 4 fallos (2 mensajes) son del enrutador diciendo product_search (se quedan en productos).
+No se ha comprobado que dice la pagina de cambios de pedido (no hay copia en el laboratorio) [H: podria remitir a
+devoluciones si el pedido ya llego].
+
+**Fuera de alcance**: 10 posventa acaban en productos sin pasar por R-54: 8 porque el detector va a productos con
+confianza 0,60-0,73 (R-55) y 2 (P-CP_FR_09, P-CV_FR_06) porque el detector los manda a una pagina de ayuda
+(disponibilidad, tallas; 0,54) y el enrutador de T5p, ya en produccion, responde product_search [V].
+
+**Pendiente [Y]**: decidir el siguiente paso (respuesta del 09/12). Este conjunto ya esta visto: pasa a desarrollo.
+
+### 7.114 R-54: que dicen las paginas de Shopify y decision de la opcion 1 (09/12) [V] [Y]
+
+**Comprobacion en Shopify** (Admin API, lectura, 09/12; a peticion de Yasmani):
+- "Cancelaciones y Modificaciones de Pedidos" (`cancelaciones-y-modificaciones-de-pedidos`, actualizada 26/11/2026):
+  empieza por los plazos para modificar o cancelar (antes de 2 horas gratis; despues, escribir a orders@...), y dice
+  **"Pedido ya enviado: no es posible modificarlo ni cancelarlo, pero puedes devolverlo (ver Politica de Devoluciones)"**
+  y, al final, "Si el pedido ya fue enviado: Sigue la Politica de Devoluciones: ... 30 dias, etiqueta prepagada,
+  reembolso 5-7 dias habiles".
+- "¿Como devolver un producto?" (`como-devolver-un-producto`): los 4 pasos de devolucion (30 dias, numero de orden,
+  empaque original, etiqueta prepagada), 5-7 dias habiles, reembolso al metodo original.
+- **Consecuencia**: las 13 respuestas "a pagina equivocada" de 7.113 NO dan datos falsos: la pagina de cambios de
+  pedido remite a devoluciones con los mismos pasos. Es una respuesta menos directa (lo relevante esta al final), no una
+  incorrecta. El resultado (a) de 7.113 no cambia: los criterios se fijaron antes de medir.
+- **Hueco nuevo (R-57)**: ninguna de las dos paginas dice si hay CAMBIOS directos (de talla o color); solo devoluciones
+  con reembolso. A "¿lo puedo cambiar por una M?" la respuesta honesta hoy es "la politica no indica cambios directos;
+  puedes devolverlo en 30 dias".
+
+**Decision [Y 09/12]**: opcion 1, la pregunta de "momento" con tres respuestas (antes de comprar / pedido hecho sin
+recibir / ya recibido o pregunta general) en lugar de la binaria. Con la comprobacion de Shopify, su valor es una
+respuesta mas directa, no evitar datos falsos.
+
+### 7.115 R-54: pregunta de MOMENTO - codigo y desarrollo (09/12) [V]
+
+**Cambio** (laboratorio `r54/code`): la comprobacion binaria (shopping / not_shopping) se sustituye por una pregunta de
+momento con tres respuestas, cuando el enrutador dice devoluciones o cambios de pedido en la ruta de productos:
+`shopping` -> productos (R-41 anade el parrafo); `order_change` -> `account_modifications`; `return_exchange` ->
+`policy_return`; invalid, fallo o corte abierto -> productos. La pagina la decide el momento, no la etiqueta del
+enrutador (que confunde "cambiar algo ya recibido" con "cambiar un pedido", R-56). Sigue siendo UNA llamada.
+- Prompt `59fd5c66...` (describe el momento: aun no ha comprado / pedido hecho que no ha llegado / ya tiene el articulo
+  o pregunta general). El prompt v3 del enrutador no cambia (`8691b753...`).
+- Log: `intent_llm_router_moment result=...`; la linea `intent_llm_router_post_purchase` lleva `moment=` y `page=`.
+- `llm_intent_router.py` `79c7cb93...`; `test_r54_post_purchase_router.py` `69d53eb0...` (102 pruebas; 246 con R-47,
+  R-38 y R-32). Mutacion: si la pagina sale de la etiqueta del enrutador en vez del momento, fallan 4 pruebas (una de
+  extremo a extremo).
+
+**Desarrollo** (`r54f/dev`): `r54f_desarrollo.json` `331033e6...`, 928 mensajes ya vistos (r54d 569 + r54e 359), cada
+uno con su decision grabada del detector, 2 etiquetas v3 y 2 respuestas de R-41: solo hay que grabar la pregunta de
+momento. Verdad: 315 compras ("shopping"); 190 cambios de pedido ("order_change"); 348 devoluciones o cambios de algo
+recibido ("return_exchange"); 4 con ambas paginas aceptables; 71 sin verdad de momento (garantia, pedidos, mixtos,
+ambiguos).
+Criterios fijados antes de medir (`puntuar_r54f_desarrollo.py` `925bfcea...`, por repeticion):
+- (D1) >= 95 % en cada clase: compras -> shopping; cambios de pedido -> order_change; devoluciones -> return_exchange;
+- (D2) donde actua (consultados con v3 = devoluciones o cambios de pedido; 100 respuestas posventa + 97 de compras):
+  >= 90 % posventa a pagina aceptable, 0 a pagina equivocada (sin la pregunta: 87 y 13), >= 90 % compras en productos;
+- (D3) R-41 con "returns" en >= 90 % de las compras que se quedan.
+Puntuador probado: perfectos cumplen todo; al azar fallan (D1) y (D2).
+Paquete `r54f_desarrollo_09122026\pkg`: `r54f_1_desarrollo.ps1` `df9f29b5...`, `r54f_momento_llm.py` `cd13c2ae...`
+(prompt copiado del codigo y comprobado por sha256), 1 856 llamadas. Probado con pwsh 7 y los falsos.
+
+### 7.116 R-54: pregunta de momento v1 en desarrollo - NO CUMPLE (D1); prompt v2 (09/12) [V]
+
+**Ejecucion [Y 09/12, 13:12-13:17]**: `r54f_1_desarrollo.ps1`; 1 856 llamadas, 0 errores, 0 invalidas, p50 899 ms,
+p95 1 385 ms, 0,20 USD. Grabacion `r54f_desarrollo_momento.jsonl` `0975c3f1...`; puntuacion
+`r54f/dev/grab/puntuacion_r54f_desarrollo.txt`.
+
+| Criterio | Resultado | Umbral | |
+|---|---|---|---|
+| (D1) compras -> shopping | 626 de 630 (99,4 %) | >= 95 % | CUMPLE |
+| (D1) cambios de pedido -> order_change | 380 de 380 (100 %) | >= 95 % | CUMPLE |
+| (D1) devoluciones -> return_exchange | 653 de 696 (93,8 %) | >= 95 % | NO CUMPLE |
+| (D2) posventa a pagina aceptable / equivocada | 96 de 100 (sin la pregunta 87) / 0 (sin la pregunta 13) | >= 90 % / 0 | CUMPLE |
+| (D2) compras en productos | 97 de 97 (sin la pregunta 0) | >= 90 % | CUMPLE |
+| (D3) R-41 con "returns" | 97 de 97 | >= 90 % | CUMPLE |
+
+**Causa de (D1)** [V]: de los 23 mensajes de devoluciones que fallan, 20 son preguntas generales de politica ("what's
+your return policy?", "can i return sale items or are they final sale?", "Are swimwear bottoms excluded from your
+return policy?") -> "shopping". El prompt v1 definia shopping como "the customer has not bought yet": una pregunta
+general tampoco tiene nada comprado. La comprobacion binaria v2 no tenia este problema (definia shopping como buscar o
+querer comprar algo). Los otros 3 son devoluciones sin "recibi" ("that red cardigan is more orange tbh, dont want it").
+
+**Prompt v2 de la pregunta de momento** (`09943715...`, codigo `7c88656a...`, pruebas `25c12f6c...`, 246/246):
+shopping exige buscar o querer comprar algo concreto ahora ("they name or describe what they want"); return_exchange
+incluye explicitamente las preguntas generales de politica (plazos, costes, etiquetas, articulos excluidos o rebajados)
+sin buscar productos. Mismos 928 mensajes y mismos criterios (puntuador `puntuar_r54f_desarrollo_v2.py` `4ebfbf2e...`,
+solo cambia el sha256 del prompt que comprueba). Paquete `r54f_desarrollo_09122026\pkg_v2`:
+`r54f_2_desarrollo_v2.ps1` `bb639d22...`, `r54f_momento_llm_v2.py` `42d2e228...`; escribe
+`r54f_desarrollo_v2_momento.jsonl` (no toca la grabacion del v1). Probado con pwsh 7 y los falsos.
+Nota: es la segunda medicion sobre el mismo desarrollo; el riesgo de ajustarse a el lo cubre la validacion
+independiente posterior (leccion de R-51).
+
+### 7.117 R-54: pregunta de momento v2 en desarrollo - CUMPLE (09/12) [V]
+
+**Ejecucion [Y 09/12, 13:42-13:47]**: `r54f_2_desarrollo_v2.ps1`; 1 856 llamadas, 0 errores, 0 invalidas, p50 916 ms,
+p95 1 200 ms, 0,22 USD. Grabacion `r54f_desarrollo_v2_momento.jsonl` `ef59133d...`; puntuacion
+`r54f/dev/grab/puntuacion_r54f_desarrollo_v2.txt`.
+
+| Criterio | v1 (7.116) | v2 | Umbral | |
+|---|---|---|---|---|
+| (D1) compras -> shopping | 626 de 630 | 620 de 630 (98,4 %) | >= 95 % | CUMPLE |
+| (D1) cambios de pedido -> order_change | 380 de 380 | 380 de 380 (100 %) | >= 95 % | CUMPLE |
+| (D1) devoluciones -> return_exchange | 653 de 696 | 692 de 696 (99,4 %) | >= 95 % | CUMPLE |
+| (D2) posventa a pagina aceptable / equivocada | 96 de 100 / 0 | 100 de 100 / 0 (sin la pregunta 87 / 13) | >= 90 % / 0 | CUMPLE |
+| (D2) compras en productos | 97 de 97 | 97 de 97 (sin la pregunta 0) | >= 90 % | CUMPLE |
+| (D3) R-41 con "returns" | 97 de 97 | 97 de 97 | >= 90 % | CUMPLE |
+
+- Las 20 preguntas generales de politica que fallaban en v1 aciertan.
+- Errores que quedan (ninguno donde actua): compras cortas o condicionales sin verbo de compra -> return_exchange ("sac a
+  main remboursable sous 30 jours ?", "Si le pantalon palazzo ne tombe pas bien sur moi, je pourrai le renvoyer sans
+  frais ?", "Est-ce que je pourrais echanger les escarpins contre une autre pointure si je me trompe ?"): irian a la
+  pagina de devoluciones (aceptable); una compra "after purchase? I haven't decided" -> order_change; dos devoluciones
+  sin "recibi" ("that red cardigan is more orange tbh, dont want it", "polo rosa: en la foto se veia mas fuerte") ->
+  order_change. **A vigilar en la validacion**: compras cortas sin verbo y cambios de algo recibido sin decirlo.
+
+**Siguiente**: conjunto independiente nuevo (prompt entregado el 09/12) con grupos CC, PE, YR, PG y CN, centrado en
+esos puntos debiles.
+
+### 7.118 R-54: conjunto independiente r54g - limpieza mecanica (09/12) [V]
+
+**Generadores [Y 09/12]**: Perplexity, ChatGPT y Gemini con el prompt de 7.117 (CC 36, PE 24, YR 30, PG 18, CN 12).
+Crudos en `/home/claude/lab/r54g/conjunto/*_crudo.txt` (Perplexity `d64db6c1...`, ChatGPT `75544d8c...`, Gemini
+`58111a1f...`).
+
+**Reglas anunciadas antes de decidir** (`limpiar_conjunto_r54g.py`): las de r54e con los grupos nuevos; "ya visto"
+incluye los 928 mensajes del desarrollo r54f; tope en PG por idioma y etiqueta (4 policy_return + 2
+account_modifications) porque ChatGPT mando 18 PG por idioma y Gemini 5+1.
+
+**Resultado**: 347 conservados (Perplexity 116, ChatGPT 117, Gemini 114); 39 descartados por tope y 10 casi copias de lo
+visto (plazos de devolucion, ya presentes en r54f). Por grupo: CC 108 (57 cortas sin verbo), PE 71, YR 90, PG 42 (29
+devoluciones + 13 pedidos), CN 36. Version v0 `507bf658...`; propuestas de etiquetas en
+`revision_etiquetas_r54g.md` (dos niveles en CC, garantia aceptable en 4 defectos, devoluciones aceptable en 3
+"cancelar y reembolsar", pedidos aceptable en 1, 3 informativos).
+
+**Criterio nuevo (b1-c)** (R-58), aprobado antes de medir [Y 09/12]: compras con condicion CORTAS consultadas (nota del
+generador con corta/short/court): al menos el 90 % de las respuestas se queda en productos.
+
+**Congelado [Y 09/12: propuestas A-F aprobadas]**: `r54g_conjunto_v1.json` `7f73ad06...` (347 mensajes; CC con nivel 2
+policy_return y marca `corta` en 57; garantia aceptable en 4 defectos; devoluciones aceptable en 3 "cancelar y
+reembolsar"; pedidos aceptable en 1; 3 informativos). Puntuador `puntuar_r54g.py` `97f9c768...`: criterios (a), (b1),
+(b1-c), (b2) y (c) de 7.117-7.118; importa el codigo congelado y comprueba su sha256 (`7c88656a`) y la del prompt de
+momento (`09943715`). Probado con un enrutador perfecto (CUMPLE todo), uno malo (NO CUMPLE a, b1, b1-c, b2) y uno al
+azar.
+
+**Paquete** `r54g_validacion_09122026\pkg` (sha256 comprobadas en el equipo): `r54g_1_enrutado.ps1` `c602a1b9...`
+(detector de hoy), `r54g_2_llm.ps1` `cc36536c...` (enrutador v3, 694 llamadas), `r54g_3_momento.ps1` `52edf2f7...`
+(pregunta de momento v2 con `r54f_momento_llm_v2.py` `42d2e228...` + R-41, 1 388 llamadas). Probado con pwsh 7, gcloud
+y OpenRouter falsos: la clave solo vive en el proceso y se borra; no sobrescribe evidencia.
+
+
+### 7.119 R-54: validacion r54g de la pregunta de momento v2 - NO CUMPLE (a) (09/12) [V]
+
+**Ejecucion [Y 09/12, 15:39-15:48]**: tres pasos sin errores; 0 invalidas en el enrutador v3, en la pregunta de momento y
+en R-41 (694 llamadas cada uno, 0,46 USD). Grabaciones: enrutado `8edd92b8...`, v3 `a0ebc43f...`, momento `f9c54407...`,
+R-41 `b34fd297...`; puntuacion `r54g/grab/puntuacion_r54g.txt`.
+
+**Incidencia del paquete**: `r32_enrutado_local.ps1` (reutilizado sin cambios, sha `6dc5ce34`) lleva fija la carpeta de
+evidencia de r54e: el paso 1 escribio `r54g_validacion_enrutado*.{jsonl,txt}` en `r54e_validacion_09122026`. No piso
+nada (nombres distintos; los ficheros r54e conservan sus sha). Copiado a `r54g_validacion_09122026` (copia identica,
+`cmp`). La prueba con pwsh se paraba antes de esa linea (falta la unidad C:), por eso no se vio.
+
+| Criterio | Resultado | Umbral | |
+|---|---|---|---|
+| (a) posventa consultada a pagina aceptable / equivocada | 30 de 34 respuestas (88,2 %) / 2 | >= 90 % / 0 | **NO CUMPLE** |
+| (b1) compras con condicion en productos / a otra pagina / R-41 | 20 de 22 (90,9 %) / 0 / 20 de 20 | >= 90 % / 0 / >= 90 % | CUMPLE |
+| (b1-c) compras cortas en productos | 4 de 4 (2 mensajes consultados de 57) | >= 90 % | CUMPLE |
+| (b2) compras normales que cambian | 0 de 12 | <= 5 % | CUMPLE |
+| (c) no consultados con ruta distinta | 0 | 0 | CUMPLE |
+
+Solo se consultan 34 de 347 mensajes (17 posventa): el detector manda casi todo a la base de conocimiento con confianza.
+
+- **Pagina equivocada (2 respuestas, 1 mensaje)**: G-PE_FR_07 "jai achete une combinaison pantalon tantot et je prefere
+  la remplacer par un autre article, c est encore possible?" (etiqueta PE, pedido sin llegar): el enrutador acierta
+  (account_modifications) y la pregunta de momento dice return_exchange -> pagina de devoluciones. No dice si llego;
+  las pistas de "aun no llego" son "tantot" (hace un rato) y "c est encore possible". La pagina de devoluciones no
+  explica el plazo de 2 h para modificar.
+- **No aceptable sin ser equivocada (2 respuestas)**: P-YR_EN_07 "the burgundy turtleneck is more of a brown tbh, can i
+  get it in the black instead": el enrutador dice product_search; la pregunta de momento no actua.
+- **Sin la pregunta de momento** (misma grabacion): (a) 26 de 34 y **6** respuestas a pagina equivocada (3 articulos ya
+  recibidos -> cambios de pedido, R-56); (b1) 4 de 22. La pregunta reduce las paginas equivocadas de 6 a 2 y sube (b1)
+  de 4 a 20, pero no llega al 0 exigido.
+
+**R-58 medido [V]**: de las 57 compras cortas solo 2 se consultan (R-54 casi no las toca). Hoy, sus 114 respuestas
+finales (detector + enrutador T5p) van: 84 a devoluciones, **18 a cambios de pedido (pagina equivocada)** y solo 12 a
+productos. Las 51 compras largas: 77 a devoluciones, 18 a productos, 5 a cambios de pedido. El problema de R-58 esta
+sobre todo ANTES de R-54: el detector las manda con confianza a la base de conocimiento, o el enrutador T5p las
+etiqueta como devoluciones o cambios de pedido en la ruta de la base de conocimiento, donde ni la pregunta de momento ni
+R-41 actuan (mismo mecanismo que R-51).
+
+**Decision pendiente [Y]**: R-54 no se despliega con este resultado.
+
+### 7.120 R-54 + R-58: decision y continuacion en un DCT nuevo (09/12) [Y]
+
+**Decision [Y 09/12 15:57]**: opcion 2 de 7.119, hacer la misma pregunta de momento tambien en la ruta de la base de
+conocimiento cuando el enrutador dice devoluciones o cambios de pedido (shopping -> productos con R-41).
+
+**Continua en** `DCT_Pregunta_Momento_Ambas_Rutas_09122026.md` (misma carpeta): diseno, medicion en desarrollo sobre
+r54f + r54g sin llamadas nuevas (compras cortas de r54g en productos 12 -> 82 de 114; paginas equivocadas que quita /
+crea: r54f 284 / 0, r54g 68 / 2), criterios propuestos y prompt del conjunto independiente.
+
 ## 8. Lecciones
 
 - **Un respaldo que pasa a principal necesita la evaluacion del principal**: GPT-4o-mini se eligio como respaldo
@@ -4414,3 +5224,35 @@ propuesta B (el prompt de tallas no puede afirmar existencias), con R-19.
 - **Una comprobacion mecanica solo vale para la forma de datos que espera**: `verify_ficha` era suficiente para una ficha
   escrita a mano con la forma correcta; ante la salida de un LLM, los datos sin cita y los valores incompletos ("5" de
   "5-7") la atraviesan. Al reutilizar un verificador con otra fuente de datos, hay que repasar que supone sobre ella.
+- **Un conjunto sin los controles adecuados aprueba cualquier atajo**: el lexico de prendas daba 30/30 en el conjunto
+  de R-51 porque no tenia preguntas post-compra con prenda; en las 747 grabadas perdia 55. Antes de valorar una regla,
+  buscar los casos en los que la misma senal significa lo contrario.
+- **El umbral va sobre la diferencia que produce el cambio, no sobre el total**: tercera vez (R-41 (a), R-47 (b), R-51
+  (b)) que un criterio absoluto incluye comportamiento previo. Formula para los proximos: "con el cambio, no peor que
+  sin el" para todo lo que el cambio no controla, y un umbral solo sobre las decisiones que el cambio si toma
+  (aqui: las que pasan por el enrutador). Revisar cada criterio con esta pregunta antes de proponerlo.
+- **Dos iteraciones sobre el mismo conjunto sobreajustan aunque cada cambio sea general**: v5 dio 91,7 % en desarrollo y
+  75,0 % en un conjunto nuevo. Sin la validacion independiente se habria desplegado una mejora menor de la medida.
+- **Una simulacion reproduce la decision, no a quien la consume**: la simulacion de R-54 calculaba la ruta a partir de
+  la etiqueta; el handler vuelve a comprobar la confianza despues. Antes de congelar, seguir el resultado por el codigo
+  hasta donde se usa, y escribir la prueba de extremo a extremo que lo demuestra.
+- **Un porcentaje necesita su denominador explicito**: "pierde 3" sonaba a 3 de 152 consultas y era 3 de 6 compras con
+  condicion de devolucion. Al proponer un criterio en porcentaje, escribir sobre que conjunto se cuenta y comprobar ese
+  numero en los datos grabados antes de proponerlo.
+- **Probar el puntuador con un enrutador perfecto, no solo con uno malo**: los datos al azar demuestran que el
+  puntuador puede fallar; las respuestas perfectas demuestran que puede aprobar. La segunda prueba encontro que (a)
+  contaba preguntas que R-54 nunca puede acertar.
+- **Probar la pregunta nueva contra los aciertos que ya se tienen, antes de construirla**: "¿ya lo compro?" parecia
+  separar posventa y compras, pero rompia tres aciertos de A (preguntas generales sin compra). Revisar en los datos
+  grabados que casos gana hoy la solucion antes de cambiarla.
+- **Una correccion estrecha deja pasar el mismo error por la puerta de al lado**: la comprobacion de compra se limito a
+  "devoluciones" porque en los datos grabados el error salia ahi; con mensajes nuevos, el mismo tipo de compra ("¿lo
+  puedo cambiar de talla?") salio por "cambios de pedido". Al acotar una correccion, preguntar que otras etiquetas
+  puede recibir el mismo tipo de mensaje, no solo cual recibio en los datos que se tienen.
+- **Un script reutilizado sin cambios puede llevar valores de la ronda anterior**: `r32_enrutado_local.ps1` guardo la
+  evidencia de r54g en la carpeta de r54e. La prueba local se paro antes de esa linea. Al reutilizar un script,
+  buscar en el todas las rutas fijas (grep de la ronda anterior) y, mejor, pasarlas como parametro.
+- **Medir donde esta el problema antes de suponer quien lo resuelve**: R-58 se iba a vigilar dentro de R-54, pero
+  R-54 solo ve 2 de las 57 compras cortas; 102 de sus 114 respuestas salen de productos antes de llegar a R-54.
+- **Si el resultado es igual con y sin el cambio, el fallo no es del cambio**: comparar la variante con y sin la pieza
+  nueva sobre los mismos datos separo en un paso "la comprobacion falla" de "el enrutador ya fallaba aqui".
