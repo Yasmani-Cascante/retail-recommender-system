@@ -618,4 +618,64 @@ pregunta de momento solo se hace si el enrutador responde devoluciones o cambios
 directamente otra pagina (por ejemplo tallas, por "cambios de talla"), M1 y el recuento de (e2) fallaran, y se
 anotara como hallazgo, no se cambiara la sonda.
 
-**Siguiente**: linea base (paso 0 antes), aplicar, desplegar y validar.
+### 23.2 Despliegue y validacion en produccion (10/12, 02:36-02:57) [V]
+
+- Linea base en `00357-ffr`: 39 peticiones, 0 errores; M1 en cambios de pedido 3/3 y M2 en productos 3/3 (los
+  dos fallos que corrige el cambio); el resto estable en las 3 rondas.
+- Paso 1: 800 pasan, 1 excluida; commits `c5966c3` (codigo y pruebas) y `882073c` (DCT) sobre `58a4d37`.
+- Paso 2: imagen de `882073c`, digest `sha256:08c46a84...`, revision **`retail-recommender-00358-2th`** al 100 %.
+- Sondas despues: 39 peticiones, 0 errores. Logs del enrutador: `logs_router_r58_despues.tsv` `77d57746` (70 lineas).
+
+| Criterio | Resultado |
+|---|---|
+| (e1) servicio | CUMPLE (digest = construido, 66/11 variables, interruptores "true", /health 200) |
+| (e2) sondas del cambio | CUMPLE: M1 productos + parrafo "returns" 3/3; M2 devoluciones 3/3; M3 y M4 sin moverse 3/3; M5-M6 igual que la base; 15 preguntas de momento (>= 12) |
+| (e3) latencia de la pregunta de momento | CUMPLE: p50 641 ms, p95 962 ms (<= 2000) |
+| (e4) errores | CUMPLE: 0 ERROR, 0 preguntas de momento con error, 0 errores de peticion |
+| (e5) controles | **NO CUMPLE**: R3 "botas marrones con envio gratis y devolucion gratis" en la pagina de envios en la ronda 1 (productos en las rondas 2 y 3; base 3/3 productos) |
+
+**Causa del (e5), probada con logs** [V]: la linea de R3 de la ronda 1 (51 caracteres) es
+`intent_llm_router route=topic label=policy_shipping ... before=kb:unknown` y no la sigue ninguna linea `kb_moment` ni
+`post_purchase`; la respuesta lleva `reasoning: "LLM router (R-32 M4): topic=policy_shipping"`, texto que solo escribe
+el enrutador de siempre (R-54 escribe "LLM router (R-54)"). R-58 solo actua con devoluciones o cambios de pedido.
+Es **R-51** (preexistente, 06/12): el mismo mensaje, mismo prompt (`8691b7537ae8`) y temperatura 0, alterna entre
+`product_search` y `policy_shipping`. Rondas 2 y 3: `product_search`.
+
+**Lo que muestran los logs del cambio** [V]:
+- M1 (48 car.): enrutador `account_modifications` -> momento `shopping` -> productos (`changed=yes`), 3/3.
+- M2 (67 car.): ruta de productos (ml 0,507) -> enrutador `policy_return` -> momento `return_exchange` -> devoluciones
+  (`applied=yes`), 3/3.
+- M3 y M4: la pregunta de momento confirma la pagina (`changed=no`); M4 da `return_exchange`, que es lo que pide el
+  prompt v3 para una pregunta general de devoluciones.
+- R1 "busco un vestido q pueda devolver si no me queda bien" (53 car.): ruta de productos, enrutador `policy_return`,
+  momento `shopping` -> se queda en productos con su parrafo. Sin la pregunta de momento, R-54 lo habria mandado a la
+  pagina de devoluciones: la pregunta de momento protege la compra con condicion.
+- R2 (39 car.): el enrutador dice `policy_shipping` en la ruta de productos; R-54 no puede cambiar a esa pagina
+  (`applied=no`) y se queda en productos con su parrafo.
+- M6 (38 car.): consultado en la ruta de productos, `product_search`, sin cambios.
+
+**Latencia de la respuesta (mediana de 3 rondas, no era criterio)**: los mensajes que ahora pasan por la pregunta de
+momento suman unos 0,5-0,7 s (M3 +514 ms, M4 +658 ms); en la ruta de productos con confianza baja, la consulta del
+enrutador y la pregunta de momento suman hasta 1,2 s (R1 +1220 ms, R2 +540 ms, M6 +441 ms). M1 no es comparable
+(ahora hace una busqueda de productos en vez de mostrar una pagina). A vigilar.
+
+**Respuesta de M1** (ronda 1): productos sin relacion con un kimono ("Maxi Tapado Camila") y la frase de stock "Ninguno
+de los productos que te muestro tiene stock ahora"; el parrafo dice "La politica no menciona cambios de talla o de
+producto" (honesto). La calidad de la busqueda no es parte de este cambio.
+
+**Decision [Y 10/12 10:26]: opcion A.** Se mantiene `00358-2th`. El resultado oficial queda como (e5) NO CUMPLE, con
+la causa probada (R-51, preexistente); el criterio no se cambia. La opcion B (volver a `00357-ffr`) devolvia los fallos
+de M1 y M2 sin arreglar R3.
+
+### 23.3 Cierre (10/12) [Y]
+
+- R-54 y R-58 cerrados: desplegados en `retail-recommender-00358-2th` con los dos interruptores en "true".
+- Vuelta atras disponible si hiciera falta: `r58d_vuelta_atras.ps1` (trafico a `00357-ffr`, o interruptores a "false"
+  en la misma imagen).
+- Pendiente, en el backlog del DCT de fidelidad: **R-51** (prioridad sube); latencia de la pregunta de momento
+  (+0,5 a +1,2 s en mediana en los mensajes que pasan por ella), a vigilar en los logs; calidad de la busqueda para
+  prendas que no hay en el catalogo (M1: abrigos para un kimono), fuera de este cambio.
+
+**Leccion**: cada capa que puede cambiar una decision firma lo que hace (`reasoning` y una linea de log propia, tambien
+con `applied=no` / `changed=no`). Gracias a eso, el fallo de R3 se atribuyo con el JSONL de las sondas y se confirmo con
+los logs en minutos, sin ver el texto del cliente.
