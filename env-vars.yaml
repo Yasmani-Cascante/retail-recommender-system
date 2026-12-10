@@ -92,6 +92,15 @@ INTENT_ROUTER_TRIGGER: "t5p"
 # contesta con el stock real, y las preguntas de tallas de verdad siguen en la pagina (conjunto independiente:
 # 87/87 y 0 cambios a peor, DCT 7.88-7.91). Vuelta atras sin reconstruir: INTENT_ROUTER_CHECK_SIZING_RULES: "false".
 INTENT_ROUTER_CHECK_SIZING_RULES: "true"
+# R-54 + R-58 (10/12/2026): pregunta de MOMENTO. El enrutador mira el tema ("devoluciones", "cambios de pedido"), no
+# el momento: antes de comprar, pedido sin llegar o articulo ya en casa. Cuando dice devoluciones o cambios de pedido,
+# una pregunta corta al LLM (prompt v3) decide la pagina: compra -> productos (con el parrafo de R-41); pedido sin
+# llegar -> cambios de pedido; ya lo tiene -> devoluciones. CHECK_POST_PURCHASE: mensajes dudosos de la ruta de
+# productos (R-54); MOMENT_KB_ROUTE: ruta de paginas de ayuda (R-58). Validacion independiente r58c: 6/6 criterios
+# (compras cortas en productos 6 -> 76 de 80; paginas equivocadas en "ya lo tiene" 44 -> 0). DCT nuevo 22.
+# Vuelta atras sin reconstruir: cualquiera de las dos a "false".
+INTENT_ROUTER_CHECK_POST_PURCHASE: "true"
+INTENT_ROUTER_MOMENT_KB_ROUTE: "true"
 # R-40 (02-04/12/2026): cuando el cliente pregunta por tallas o disponibilidad (detector por reglas, es/en/fr),
 # el CODIGO escribe una frase con el stock real por talla, antes del texto del LLM (el LLM no recibe stock).
 # Identifica el producto: boton "Hablar sobre este producto" -> productos mostrados (3 turnos) -> categoria;

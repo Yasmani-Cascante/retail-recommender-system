@@ -160,6 +160,94 @@ RULE_METHODS = ("rule_based", "")
 # Solo se aplica con el interruptor INTENT_ROUTER_CHECK_SIZING_RULES encendido (apagado por defecto en el codigo).
 ALWAYS_CHECK_RULE_TOPICS = frozenset({"product_sizing"})
 
+# R-54 (07/12/2026): preguntas post-compra que el detector manda a la busqueda de productos.
+# "quiero devolver el vestido verde que compre", "je voudrais annuler ma commande du jean": el detector
+# no encuentra reglas, cae en su valor por defecto (TRANSACTIONAL 0,50) y el cliente recibe una lista de
+# productos. T5p nunca consultaba al enrutador en esa ruta (regla 2 de should_route_with_llm).
+# Diseno ASIMETRICO: en la ruta de productos se consulta al enrutador solo si la decision del detector es
+# dudosa, y solo se cambia de ruta si el enrutador elige una de estas paginas post-compra. Cualquier otra
+# respuesta (product_search, otra pagina, none, fallo) deja la busqueda de productos como hoy: asi las
+# compras con condicion ("un vestido que pueda devolver", "camisas que no se arruguen") no se pierden.
+# Medicion sobre 984 mensajes grabados (DCT 7.101): obedecer siempre al enrutador ganaba 36 y perdia 33;
+# el diseno asimetrico gana 15 y pierde 3 (de ideal a aceptable, sin datos falsos).
+# Si alguien amplia esta lista, test_r54 obliga a medirlo y documentarlo.
+POST_PURCHASE_TOPICS = frozenset({"account_orders", "account_modifications", "policy_warranty", "policy_return"})
+
+# Confianza por debajo de la cual una decision de la ruta de productos se considera dudosa (R-54).
+# No es un numero arbitrario: en los 984 mensajes, 91 de las 152 consultas tienen exactamente 0,50, el valor
+# por defecto de las reglas cuando ninguna coincide ("sin pruebas"); el resto son MiniLM/sklearn entre 0,50 y
+# 0,60. Por encima de 0,60 subir el umbral solo sumaba consultas (0,70: +71 consultas, +3 ganancias, +1 perdida).
+PRODUCT_ROUTE_CHECK_CONFIDENCE = 0.60
+
+# R-54, pregunta de MOMENTO (09/12/2026, DCT 7.113-7.115). Sustituye a la comprobacion de compra binaria
+# (shopping / not_shopping, v1 b8e96399..., v2 d7e12cd4...; nunca desplegada).
+# Historia, en corto:
+#   - 7.104-7.105: cuando el enrutador dice "devoluciones" en la ruta de productos, mezcla posventa ("need a refund on
+#     the loafers pls") con compras con condicion ("busco un abrigo, pero solo si puedo devolverlo"). La diferencia no
+#     es el tema sino si la persona busca productos AHORA.
+#   - 7.108-7.110: las compras con cambio de talla ("can I swap sizes later?") salen por "cambios de pedido".
+#   - 7.113: el enrutador v3 dice "cambios de pedido" en el 72 % de los cambios de algo YA RECIBIDO ("my ballet flats
+#     pinch my toes, could i get the next size up instead?"). La pagina de cambios de pedido remite a devoluciones
+#     (Shopify, 7.114), pero la respuesta directa es la de devoluciones.
+# Una sola pregunta resuelve los tres casos: ¿en que MOMENTO esta la persona?
+#   shopping         -> aun no ha comprado: se queda en productos (R-41 anade el parrafo de devoluciones/cambios)
+#   order_change     -> pedido hecho que aun no ha llegado: "Cancelaciones y Modificaciones de Pedidos"
+#   return_exchange  -> ya tiene el articulo, o pregunta general de devoluciones/cambios: "¿Como devolver un producto?"
+# Se pregunta solo cuando el enrutador dice devoluciones o cambios de pedido (no garantia ni "donde esta mi pedido").
+# R-58 (09/12/2026): la misma pregunta se hace tambien en la ruta de PAGINA DE AYUDA (interruptor propio
+# INTENT_ROUTER_MOMENT_KB_ROUTE); alli "shopping" lleva a productos. Ver apply_kb_moment y
+# DCT_Pregunta_Momento_Ambas_Rutas_09122026.md.
+# Es UNA llamada, como la binaria: no suma latencia respecto a ella.
+MOMENT_CHECK_TOPICS = frozenset({"policy_return", "account_modifications"})
+LABEL_MOMENT_SHOPPING = "shopping"
+LABEL_MOMENT_ORDER = "order_change"
+LABEL_MOMENT_RETURN = "return_exchange"
+MOMENT_LABELS = (LABEL_MOMENT_SHOPPING, LABEL_MOMENT_ORDER, LABEL_MOMENT_RETURN)
+# Pagina a la que lleva cada momento posventa (shopping no cambia de ruta)
+MOMENT_TO_TOPIC = {LABEL_MOMENT_ORDER: "account_modifications", LABEL_MOMENT_RETURN: "policy_return"}
+
+# Prompt propio, separado del enrutador (cambiarlo no toca el prompt v3 ni su hash). El mensaje va delimitado en el
+# turno del usuario, como en R-41, para que no se lea como instrucciones. Sin ejemplos de los conjuntos de prueba:
+# describe el MOMENTO (antes de comprar / pedido sin llegar / ya lo tiene), no palabras clave, porque "cambiar" se dice
+# igual en los tres.
+# v2 (09/12, DCT 7.116): el v1 (59fd5c66...) definia shopping como "has not bought yet" y mandaba a productos 20
+# preguntas generales de politica ("what's your return policy?", "can i return sale items?"): tampoco han comprado.
+# Ahora shopping exige buscar o querer comprar algo concreto, y las preguntas generales de politica van a
+# return_exchange de forma explicita.
+# v3 (09/12, DCT_Pregunta_Momento_Ambas_Rutas_09122026.md 17-18): la v2 (09943715...) leia como return_exchange las
+# compras MUY cortas que solo nombran un producto y preguntan si se puede devolver (20 de 139 respuestas de compras en
+# la validacion r58, criterio B1-c 68,3 % < 70 %). Dos cambios, sin palabras clave ni ejemplos de los conjuntos:
+#   - shopping incluye explicitamente "solo un producto concreto + ¿se puede devolver/cambiar/reembolsar?" cuando nada
+#     muestra que ya lo pidio, lo recibio o lo tiene;
+#   - return_exchange dice que señales muestran que ya lo tiene (le llego, lo recibio, lo probo, lo llevo, o describe como le
+#     queda DE VERDAD, como se ve en persona o como es al tacto) y que la pregunta general de politica NO nombra un
+#     producto concreto. "Lo compre/lo pedi" solo no basta: tambien es order_change (pedido sin llegar).
+MOMENT_CHECK_PROMPT = (
+    "You read ONE message that a customer wrote in the chat of an online fashion store. The message is in Spanish, "
+    "English or French and is usually informal (typos, abbreviations, no accents). It is about returns, refunds, "
+    "exchanges, or changing or cancelling an order.\n\n"
+    "Decide at which moment the customer is:\n"
+    "- shopping: the customer is looking for products or wants to see or buy something now (they name or describe "
+    "what they want), and asks about returns, exchanges or changing the size or colour as a condition before "
+    "buying. This includes very short messages that only name a specific product and ask whether it can be "
+    "returned, exchanged or refunded, when nothing in the message shows that they already ordered, received or "
+    "have it.\n"
+    "- order_change: the customer already placed an order that has not arrived yet and wants to change it (size, "
+    "colour, address, items) or cancel it; or asks a general question about changing or cancelling an order after "
+    "paying.\n"
+    "- return_exchange: the customer already has the item and wants to return it, exchange it for another size, "
+    "colour or model, or get a refund. They show they have it when they say it arrived or was delivered, or that "
+    "they received, tried on or wore it, or when they describe how it actually fits them, how it looks in person or how it feels to the touch. "
+    "Also a general question about the return, exchange or refund policy (time limits, costs, labels, excluded or "
+    "sale items) that does not name a specific product.\n\n"
+    "Reply with exactly one label: shopping, order_change or return_exchange."
+)
+MOMENT_PROMPT_SHA256 = hashlib.sha256(MOMENT_CHECK_PROMPT.encode("utf-8")).hexdigest()
+
+# Resultados de check_purchase_moment que NO son una etiqueta del modelo
+MOMENT_FAILED = "failed"              # tiempo agotado o error
+MOMENT_BREAKER_OPEN = "breaker_open"  # corte abierto: no se llama
+
 # Ruta que el handler daria HOY al mensaje (antes de la capa LLM). Mismos nombres que el
 # laboratorio (r32_enrutado.py, ruta_del_handler) salvo el prefijo del tema.
 ROUTE_NOW_KB = "kb"               # una pagina de ayuda (o el menu, si el tema es "unknown")
@@ -208,6 +296,26 @@ def check_sizing_rules_enabled() -> bool:
     Apagado (valor por defecto en el codigo): comportamiento anterior a R-47.
     """
     return os.environ.get("INTENT_ROUTER_CHECK_SIZING_RULES", "false").strip().lower() in ("true", "1", "yes")
+
+
+def check_post_purchase_enabled() -> bool:
+    """
+    Interruptor INTENT_ROUTER_CHECK_POST_PURCHASE (R-54), leido en cada llamada como los demas.
+    Encendido: en la ruta de productos, las decisiones dudosas se consultan al enrutador y pasan a una pagina
+    post-compra si el enrutador la elige. Apagado (valor por defecto en el codigo): comportamiento anterior.
+    """
+    return os.environ.get("INTENT_ROUTER_CHECK_POST_PURCHASE", "false").strip().lower() in ("true", "1", "yes")
+
+
+def check_kb_moment_enabled() -> bool:
+    """
+    Interruptor INTENT_ROUTER_MOMENT_KB_ROUTE (R-58, 09/12/2026), leido en cada llamada como los demas.
+    Encendido: en la ruta de pagina de ayuda (T5p), cuando el enrutador dice devoluciones o cambios de pedido, la
+    pregunta de momento decide (ver apply_kb_moment). Apagado (valor por defecto en el codigo): la etiqueta del
+    enrutador se aplica tal cual, como antes. Es independiente de INTENT_ROUTER_CHECK_POST_PURCHASE (R-54, ruta de
+    productos) para poder volver atras de cada rama por separado.
+    """
+    return os.environ.get("INTENT_ROUTER_MOMENT_KB_ROUTE", "false").strip().lower() in ("true", "1", "yes")
 
 
 def _router_timeout_s() -> float:
@@ -329,6 +437,53 @@ def parse_router_label(text: Optional[str]) -> str:
     return found[0] if len(found) == 1 else LABEL_INVALID
 
 
+def parse_moment_label(text: Optional[str]) -> str:
+    """
+    R-54: normaliza la respuesta de la pregunta de momento a "shopping", "order_change", "return_exchange" o "invalid".
+    Misma regla que parse_router_label: coincidencia exacta o UNA sola etiqueta como palabra completa.
+    """
+    normalized = (text or "").strip().strip("`'\".").lower()
+    if normalized in MOMENT_LABELS:
+        return normalized
+    found = [label for label in MOMENT_LABELS if re.search(rf"\b{re.escape(label)}\b", normalized)]
+    return found[0] if len(found) == 1 else LABEL_INVALID
+
+
+def moment_user_message(query: str) -> str:
+    """El mensaje de la clienta, delimitado (igual que policy_classifier_prompt.user_message de R-41)."""
+    return f'Customer message:\n"""\n{query}\n"""'
+
+
+async def check_purchase_moment(query: str) -> str:
+    """
+    R-54: ¿en que momento esta la persona? Devuelve "shopping", "order_change", "return_exchange", "invalid",
+    "failed" o "breaker_open". NUNCA lanza excepciones.
+
+    Usa el mismo cliente (modelo, max_tokens 12, temperatura 0), el mismo limite de tiempo y el mismo corte que el
+    enrutador: si OpenRouter falla, los dos dejan de llamar a la vez. Solo cuenta para el corte el tiempo agotado y
+    los errores. El texto del cliente no va al log (solo su longitud).
+    """
+    start = time.perf_counter()
+    if not _breaker_allows_call():
+        logger.info("intent_llm_router_moment result=%s ms=0 error=- query_chars=%d",
+                    MOMENT_BREAKER_OPEN, len(query or ""))
+        return MOMENT_BREAKER_OPEN
+    error_name = "-"
+    try:
+        client = _get_router_client()
+        response = await asyncio.wait_for(
+            client.complete(MOMENT_CHECK_PROMPT, moment_user_message(query)),
+            timeout=_router_timeout_s(),
+        )
+        result = parse_moment_label(response.content)
+    except Exception as error:  # noqa: BLE001 -- nunca rompe la respuesta
+        result, error_name = MOMENT_FAILED, type(error).__name__
+    _breaker_record(success=result != MOMENT_FAILED)
+    logger.info("intent_llm_router_moment result=%s ms=%.0f error=%s query_chars=%d",
+                result, (time.perf_counter() - start) * 1000, error_name, len(query or ""))
+    return result
+
+
 def should_rescue(intent_result: Optional[IntentDetectionResult], effective_threshold: float) -> bool:
     """
     ¿Este resultado acabaria hoy en el menu de ayuda? (disparador T1)
@@ -397,6 +552,88 @@ def should_route_with_llm(intent_result: Optional[IntentDetectionResult], effect
         if not (check_sizing_rules_enabled() and intent_result.sub_intent in ALWAYS_CHECK_RULE_TOPICS):
             return False
     return True                                                                  # (4)
+
+
+def should_check_product_route(intent_result: Optional[IntentDetectionResult], effective_threshold: float,
+                               detected_method: str, trigger: str) -> bool:
+    """
+    R-54: ¿se consulta al enrutador un mensaje que HOY va a la busqueda de productos?
+
+    Es una funcion aparte de should_route_with_llm a proposito: alli la regla (2) "nunca productos" sigue
+    intacta (y sus pruebas de R-38), y lo que se haga con la respuesta tambien es distinto (solo paginas
+    post-compra, ver apply_post_purchase_decision). Las dos funciones nunca son ciertas a la vez: esta exige
+    la ruta de productos y should_route_with_llm la excluye.
+
+    Se consulta solo si TODO se cumple:
+      - interruptor INTENT_ROUTER_CHECK_POST_PURCHASE encendido y disparador t5p;
+      - la ruta de hoy es productos (current_route);
+      - no es una decision segura de las reglas (>= 0,8). Con el umbral de 0,60 ya no lo seria; se comprueba
+        igualmente para que subir PRODUCT_ROUTE_CHECK_CONFIDENCE nunca toque las reglas seguras;
+      - la confianza es < PRODUCT_ROUTE_CHECK_CONFIDENCE (el detector no tenia pruebas claras).
+    """
+    if intent_result is None:
+        return False
+    if trigger != TRIGGER_T5P or not check_post_purchase_enabled():
+        return False
+    if current_route(intent_result, effective_threshold) != ROUTE_NOW_PRODUCTS:
+        return False
+    if detected_method in RULE_METHODS and intent_result.confidence >= SAFE_RULE_CONFIDENCE:
+        return False
+    return intent_result.confidence < PRODUCT_ROUTE_CHECK_CONFIDENCE
+
+
+def apply_post_purchase_decision(intent_result: IntentDetectionResult, decision: RouterDecision,
+                                 effective_threshold: float) -> IntentDetectionResult:
+    """
+    R-54: aplica la respuesta del enrutador a un mensaje de la ruta de productos. ASIMETRICA:
+
+    - Pagina post-compra (POST_PURCHASE_TOPICS) -> INFORMATIONAL con esa pagina.
+      La confianza sube, si hace falta, hasta el umbral del handler (`effective_threshold`): el handler solo
+      entra en la rama informativa con `confidence >= umbral`, y un mensaje de la ruta de productos puede
+      estar por debajo (p. ej. INFORMATIONAL de reglas con 0,55 y umbral 0,70). Sin esto el cambio se
+      ignoraria en silencio. En los 984 mensajes grabados no ocurre (las 152 consultas son TRANSACTIONAL con
+      umbral 0,50 y confianza >= 0,50), pero el codigo no debe depender de eso. La confianza original queda
+      en `reasoning`.
+    - Cualquier otra respuesta (product_search, otra pagina, none, invalid, fallo, corte abierto) -> el MISMO
+      objeto, sin cambios: la busqueda de productos de hoy. Nunca peor que sin R-54.
+    Nunca modifica el objeto recibido (model_copy crea uno nuevo).
+    """
+    if decision.route == ROUTE_ROUTER_TOPIC and decision.label in POST_PURCHASE_TOPICS:
+        return intent_result.model_copy(update={
+            "primary_intent": IntentType.INFORMATIONAL,
+            "sub_intent": decision.label,
+            "confidence": max(intent_result.confidence, effective_threshold),
+            "reasoning": (f"LLM router (R-54): post-purchase topic={decision.label}; "
+                          f"antes: confidence={intent_result.confidence:.3f} {intent_result.reasoning}"),
+        })
+    return intent_result
+
+
+def apply_kb_moment(decision: RouterDecision, moment: str) -> RouterDecision:
+    """
+    R-58: en la ruta de PAGINA DE AYUDA, convierte la respuesta de la pregunta de momento en la decision que se
+    aplicara (con apply_router_decision, sin cambios). Solo se llama cuando el enrutador dijo devoluciones o cambios
+    de pedido (MOMENT_CHECK_TOPICS).
+
+      shopping        -> product_search: la busqueda de productos; R-41 anade el parrafo de devoluciones/cambios
+                         (se lanza al empezar la ruta de productos, venga el mensaje de donde venga).
+                         Ej.: "sudadera con capucha gris, devolucion gratuita??".
+      order_change    -> la pagina account_modifications (pedido hecho que aun no ha llegado).
+      return_exchange -> la pagina policy_return (ya lo tiene, o pregunta general de devoluciones/cambios).
+      cualquier otra  -> la MISMA decision del enrutador (invalid, failed, breaker_open): como sin R-58.
+
+    Diferencia con la ruta de productos (R-54): alli, sin respuesta valida, el mensaje se queda en productos; aqui se
+    queda en la pagina que eligio el enrutador. En los dos casos, "como hoy". Medicion (DCT nuevo, 5.1): en 1 194
+    respuestas grabadas de posventa en esta ruta, la pregunta nunca contesto "shopping".
+    El elapsed_ms del enrutador se conserva (la pregunta de momento registra su propio tiempo en su log).
+    """
+    if moment == LABEL_MOMENT_SHOPPING:
+        return RouterDecision(label=LABEL_PRODUCT_SEARCH, route=ROUTE_ROUTER_PRODUCT_SEARCH,
+                              elapsed_ms=decision.elapsed_ms, model=decision.model)
+    if moment in MOMENT_TO_TOPIC:
+        return RouterDecision(label=MOMENT_TO_TOPIC[moment], route=ROUTE_ROUTER_TOPIC,
+                              elapsed_ms=decision.elapsed_ms, model=decision.model)
+    return decision
 
 
 def apply_router_decision(intent_result: IntentDetectionResult, decision: RouterDecision) -> IntentDetectionResult:
@@ -521,14 +758,60 @@ async def route_with_llm(intent_result: Optional[IntentDetectionResult], query: 
     el resultado corregido. En cualquier otro caso devuelve `intent_result` tal cual, sin
     llamar al LLM. `detected_method` es el metodo del detector hibrido (rule_based,
     ml_fallback, miniml_semantic...) que el handler ya guarda en `_detected_method`.
+    R-54: con INTENT_ROUTER_CHECK_POST_PURCHASE encendido, los mensajes dudosos de la ruta de
+    productos tambien se consultan, pero solo pueden pasar a una pagina post-compra.
+    R-58: con INTENT_ROUTER_MOMENT_KB_ROUTE encendido, en la ruta de pagina de ayuda la pregunta de momento
+    decide cuando el enrutador dice devoluciones o cambios de pedido (apply_kb_moment).
     """
     if not is_router_enabled():
         return intent_result
     trigger = router_trigger()
+    if should_check_product_route(intent_result, effective_threshold, detected_method, trigger):
+        # R-54: ruta de productos con decision dudosa. before="products" en el log de classify_unknown_route
+        # identifica estas consultas (sin R-54, T5p nunca consulta la ruta de productos).
+        decision = await classify_unknown_route(query, trigger=trigger, before=ROUTE_NOW_PRODUCTS)
+        moment = "-"
+        if decision.route == ROUTE_ROUTER_TOPIC and decision.label in MOMENT_CHECK_TOPICS:
+            # "devoluciones" o "cambios de pedido": la pagina la decide el MOMENTO, no la etiqueta del enrutador (que
+            # confunde "cambiar algo ya recibido" con "cambiar un pedido", 7.113). "shopping", "invalid", fallo o
+            # corte abierto -> se queda en productos (como hoy); R-41 anade el parrafo si detecta la condicion.
+            moment = await check_purchase_moment(query)
+            if moment in MOMENT_TO_TOPIC:
+                page = RouterDecision(label=MOMENT_TO_TOPIC[moment], route=ROUTE_ROUTER_TOPIC,
+                                      elapsed_ms=decision.elapsed_ms)
+                updated = apply_post_purchase_decision(intent_result, page, effective_threshold)
+            else:
+                updated = intent_result
+        else:
+            updated = apply_post_purchase_decision(intent_result, decision, effective_threshold)
+        # Linea propia para contar en Cloud Logging cuantas consultas cambian de ruta (applied=yes) y a que pagina
+        # (page=), y cuantas se quedan en productos (applied=no). label= es lo que dijo el enrutador y moment= lo que
+        # dijo la pregunta de momento ("-" si no se hizo). Sin el texto del cliente.
+        logger.info(
+            "intent_llm_router_post_purchase applied=%s label=%s route=%s moment=%s page=%s confidence=%.3f method=%s",
+            "yes" if updated is not intent_result else "no", decision.label or "-", decision.route, moment,
+            updated.sub_intent if updated is not intent_result else "-", intent_result.confidence, detected_method or "-",
+        )
+        return updated
     if not should_route_with_llm(intent_result, effective_threshold, detected_method, trigger):
         return intent_result
-    decision = await classify_unknown_route(query, trigger=trigger,
-                                            before=_route_label(intent_result, effective_threshold))
+    before = _route_label(intent_result, effective_threshold)
+    decision = await classify_unknown_route(query, trigger=trigger, before=before)
+    if check_kb_moment_enabled() and decision.route == ROUTE_ROUTER_TOPIC and decision.label in MOMENT_CHECK_TOPICS:
+        # R-58: el enrutador mira el TEMA ("devoluciones", "cambios de pedido"), no el MOMENTO. Una compra con
+        # condicion ("pantalon de pana marron, es gratis devolverlo?") acababa en la pagina de devoluciones o en la de
+        # cambios de pedido sin ver el producto, y un cambio de algo ya recibido en cambios de pedido (R-56).
+        # La misma pregunta de momento de R-54 decide; sin respuesta valida, la decision del enrutador (como hoy).
+        moment = await check_purchase_moment(query)
+        final = apply_kb_moment(decision, moment)
+        # Linea propia para Cloud Logging (sin el texto del cliente): cuantas veces se pregunta, que contesta y a
+        # donde va el mensaje (page=products = busqueda de productos).
+        logger.info(
+            "intent_llm_router_kb_moment label=%s moment=%s page=%s changed=%s before=%s",
+            decision.label, moment, "products" if final.route == ROUTE_ROUTER_PRODUCT_SEARCH else final.label,
+            "yes" if final.label != decision.label else "no", before,
+        )
+        decision = final
     return apply_router_decision(intent_result, decision)
 
 
