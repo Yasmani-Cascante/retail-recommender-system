@@ -15,7 +15,7 @@ decide si el mensaje es una compra. Solo "compra" cambia la ruta: va a productos
 `INTENT_ROUTER_SHIPPING_SHOPPING`, apagado por defecto.
 
 **Estado**: desarrollo CUMPLE todo (seccion 8); validacion independiente r51f **CUMPLE 7/7** (seccion 13).
-Despliegue aprobado [Y 11/12 01:25]; paquete en la seccion 14.
+**Desplegado** en `retail-recommender-00359-qtd` (11/12 02:31) y validado en produccion: (e1)-(e5) CUMPLE (seccion 15).
 
 ## 1. Medicion del problema, sin llamadas nuevas (10/12) [V]
 
@@ -399,4 +399,47 @@ paquete de R-58, ya usado en produccion):
 - cambio sin efecto (el servicio "despues" responde como el "antes"): (e2) NO CUMPLE en S1-S3;
 - vuelta atras: trafico a 00358-2th.
 
-**Siguiente**: linea base (paso 0 antes), aplicar, desplegar y validar.
+
+## 15. Despliegue y validacion en produccion (11/12, 02:16-02:43) [V]
+
+- Linea base en `00358-2th` (`sondas_r51_antes.jsonl` `261ad580`): 45 peticiones, 0 errores. S1-S3 y R3 en la pagina
+  de envios 3/3 (el problema de R-51); S6 ("mi paquete lleva parado...") tambien en envios 3/3; el resto estable.
+- Paso 1: 850 pasan, 1 excluida; commits `aaab60e` (codigo y prueba) y `3bb2e90` (DCT) sobre `5f65c14`.
+- Paso 2: imagen de `3bb2e90`, digest `sha256:5d9bdf7e...`, revision **`retail-recommender-00359-qtd`** al 100 %.
+- Sondas despues: dos ejecuciones identicas en ruta y parrafo (45 de 45 iguales). Yasmani renombro la primera a
+  `sondas_r51_despues_old.jsonl` (`5da34293`); la validacion usa la segunda (`6de0be8a`).
+
+| Criterio | Resultado |
+|---|---|
+| (e1) servicio | CUMPLE (digest = construido, 67/11 variables, interruptor y los de R-54/R-58 en "true", /health 200) |
+| (e2) sondas del cambio | CUMPLE: S1-S3 productos + parrafo de envio 3/3 (base: envios 3/3); S4-S6 sin cambios; R3 productos 3/3 (base: envios 3/3); 39 preguntas de envios (>= 18) |
+| (e3) latencia de la pregunta | CUMPLE: p50 646 ms, p95 746 ms (<= 2000) |
+| (e4) errores | CUMPLE: 0 ERROR, 0 preguntas con error, 0 errores de peticion |
+| (e5) controles | CUMPLE: M1, M2, R1, R2, R4-R7 iguales; stock 3/3 en R4 |
+
+Logs de la revision nueva (las dos ejecuciones): `shipping_check` shopping 21, policy 12, order 6; `kb_shipping`
+page=products changed=yes 21, page=policy_shipping changed=no 18. S6 (pedido en curso) recibe "order" y se queda en
+la pagina de envios, como estaba.
+
+**Revision de las respuestas S1-S3** [V]:
+- S1 "botines negros envian a Tenerife?": el parrafo de R-41 copia las zonas de la politica ("Espana (peninsula y
+  Baleares)...") y no dice que se envie a Tenerife. No inventa. No dice explicitamente que Canarias no aparece: la
+  clienta tiene que deducirlo (mismo tipo de hueco que R-57 y R-59).
+- S2 y S3: parrafo con envio gratis desde 50 USD y costes. Correcto segun la politica.
+- **Busqueda de productos** (fuera de este cambio): para "doudoune noire" salen una blusa y unas alas de novia; para
+  "botines negros", una diadema y un conjunto. El catalogo no tiene esas prendas y la busqueda no lo dice.
+- **Monedas mezcladas** (preexistente): productos en CLP y la politica de envios en USD en la misma respuesta.
+
+**Latencia de la respuesta** (no era criterio): S1-S3 pasan de ~1 s (pagina fija) a 3,1-4,0 s, porque ahora hacen
+una busqueda de productos con LLM. La pregunta de envios en si suma ~0,65 s.
+
+**Cierre**: todo CUMPLE, asi que se cierra R-51 (envios) con un commit de documentacion y el push, como preveia el
+plan aprobado [Y 11/12 01:25]. Vuelta atras disponible: `r51d_vuelta_atras.ps1` (trafico a `00358-2th` o interruptor a
+"false").
+
+### 15.1 Pendientes que deja este cambio
+
+- **R-59** recogida en tienda (registrado).
+- Destinos que la politica no lista (Canarias, Tenerife): decir "la politica no menciona X" (junto con R-57 y R-59).
+- Busqueda de prendas que no hay en el catalogo (doudoune, botines): mostrar algo sin relacion en vez de decirlo.
+- Monedas mezcladas: CLP en productos, USD en la politica.
