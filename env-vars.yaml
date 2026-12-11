@@ -101,6 +101,11 @@ INTENT_ROUTER_CHECK_SIZING_RULES: "true"
 # Vuelta atras sin reconstruir: cualquiera de las dos a "false".
 INTENT_ROUTER_CHECK_POST_PURCHASE: "true"
 INTENT_ROUTER_MOMENT_KB_ROUTE: "true"
+# R-51 envios (10/12/2026): cuando el enrutador dice envios en la ruta de paginas de ayuda, una pregunta corta y propia
+# decide si es una compra con condicion de envio (-> productos, R-41 anade coste, plazo o destino) o no (-> pagina de
+# envios, como hoy). Validacion independiente r51f: 7/7 (0 paginas equivocadas creadas, 152 compras recuperadas;
+# DCT_Pregunta_Compra_Envios_10122026.md). Vuelta atras sin reconstruir: INTENT_ROUTER_SHIPPING_SHOPPING: "false".
+INTENT_ROUTER_SHIPPING_SHOPPING: "true"
 # R-40 (02-04/12/2026): cuando el cliente pregunta por tallas o disponibilidad (detector por reglas, es/en/fr),
 # el CODIGO escribe una frase con el stock real por talla, antes del texto del LLM (el LLM no recibe stock).
 # Identifica el producto: boton "Hablar sobre este producto" -> productos mostrados (3 turnos) -> categoria;

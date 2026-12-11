@@ -244,6 +244,42 @@ MOMENT_CHECK_PROMPT = (
 )
 MOMENT_PROMPT_SHA256 = hashlib.sha256(MOMENT_CHECK_PROMPT.encode("utf-8")).hexdigest()
 
+# ---- R-51 envios (10/12/2026, DCT_Pregunta_Compra_Envios_10122026.md) ----
+# El enrutador manda a la pagina de envios busquedas de producto con condicion de envio ("hi do u sell silk scarves
+# with free shipping?", "botas marrones con envio gratis y devolucion gratis"): la clienta recibe la pagina entera sin
+# ver el producto. La pregunta de momento (R-54/R-58) no sirve tal cual: habla de devoluciones y manda las preguntas
+# generales de politica a return_exchange (una pregunta general de envios acabaria en la pagina de devoluciones).
+# Por eso hay una pregunta PROPIA, solo para cuando el enrutador dice envios en la ruta de pagina de ayuda, y SOLO
+# "shopping" cambia la ruta (a productos, donde R-41 anade coste, plazo o destino de envio). "order", "policy",
+# invalid, fallo o corte abierto -> la pagina de envios, como hoy. Interruptor propio, apagado por defecto:
+# INTENT_ROUTER_SHIPPING_SHOPPING.
+SHIPPING_CHECK_TOPICS = frozenset({"policy_shipping"})
+LABEL_SHIPPING_SHOPPING = "shopping"
+LABEL_SHIPPING_ORDER = "order"
+LABEL_SHIPPING_POLICY = "policy"
+SHIPPING_LABELS = (LABEL_SHIPPING_SHOPPING, LABEL_SHIPPING_ORDER, LABEL_SHIPPING_POLICY)
+
+# Prompt propio, separado del enrutador y de la pregunta de momento (cambiarlo no toca sus hashes). Mismo estilo:
+# describe lo que hace la clienta, sin palabras clave ni ejemplos de los conjuntos de prueba. El mensaje va
+# delimitado en el turno del usuario (moment_user_message).
+SHIPPING_CHECK_PROMPT = (
+    "You read ONE message that a customer wrote in the chat of an online fashion store. The message is in Spanish, "
+    "English or French and is usually informal (typos, abbreviations, no accents). It mentions shipping or "
+    "delivery.\n\n"
+    "Decide what the customer is doing:\n"
+    "- shopping: the customer is looking for products or wants to see or buy something now. They name or describe "
+    "what they want (a kind of clothing, shoes, bag or accessory, maybe with a colour, material, size or style) and "
+    "ask about shipping or delivery (cost, free shipping, delivery time or date, destination or method) as a "
+    "condition before buying. This includes very short messages that only name a kind of product and a shipping "
+    "condition.\n"
+    "- order: the customer already placed an order and asks about it: where it is, when it will arrive, a delay, "
+    "tracking, a missing or damaged parcel, or changing its delivery address or method.\n"
+    "- policy: a general question about shipping or delivery (costs, free-shipping threshold, delivery times, "
+    "destinations, carriers or methods) that does not name or describe a product they want to buy.\n\n"
+    "Reply with exactly one label: shopping, order or policy."
+)
+SHIPPING_PROMPT_SHA256 = hashlib.sha256(SHIPPING_CHECK_PROMPT.encode("utf-8")).hexdigest()
+
 # Resultados de check_purchase_moment que NO son una etiqueta del modelo
 MOMENT_FAILED = "failed"              # tiempo agotado o error
 MOMENT_BREAKER_OPEN = "breaker_open"  # corte abierto: no se llama
@@ -316,6 +352,16 @@ def check_kb_moment_enabled() -> bool:
     productos) para poder volver atras de cada rama por separado.
     """
     return os.environ.get("INTENT_ROUTER_MOMENT_KB_ROUTE", "false").strip().lower() in ("true", "1", "yes")
+
+
+def check_shipping_shopping_enabled() -> bool:
+    """
+    Interruptor INTENT_ROUTER_SHIPPING_SHOPPING (R-51 envios, 10/12/2026), leido en cada llamada como los demas.
+    Encendido: en la ruta de pagina de ayuda (T5p), cuando el enrutador dice envios, una pregunta corta decide si es
+    una compra con condicion de envio (-> productos) o no (-> la pagina de envios, como hoy). Apagado (valor por
+    defecto en el codigo): la etiqueta del enrutador se aplica tal cual. Independiente de R-54 y R-58.
+    """
+    return os.environ.get("INTENT_ROUTER_SHIPPING_SHOPPING", "false").strip().lower() in ("true", "1", "yes")
 
 
 def _router_timeout_s() -> float:
@@ -484,6 +530,48 @@ async def check_purchase_moment(query: str) -> str:
     return result
 
 
+def parse_shipping_label(text: Optional[str]) -> str:
+    """
+    R-51 envios: normaliza la respuesta a "shopping", "order", "policy" o "invalid". Misma regla que
+    parse_moment_label: coincidencia exacta o UNA sola etiqueta como palabra completa.
+    """
+    normalized = (text or "").strip().strip("`'\".").lower()
+    if normalized in SHIPPING_LABELS:
+        return normalized
+    found = [label for label in SHIPPING_LABELS if re.search(rf"\b{re.escape(label)}\b", normalized)]
+    return found[0] if len(found) == 1 else LABEL_INVALID
+
+
+async def check_shipping_shopping(query: str) -> str:
+    """
+    R-51 envios: ¿es una compra con condicion de envio? Devuelve "shopping", "order", "policy", "invalid", "failed"
+    o "breaker_open". NUNCA lanza excepciones.
+
+    Copia del patron de check_purchase_moment: el mismo cliente (modelo, max_tokens 12, temperatura 0), el mismo
+    limite de tiempo y el mismo corte (si OpenRouter falla, el enrutador y las dos preguntas dejan de llamar a la vez).
+    Linea propia en el log (intent_llm_router_shipping_check), sin el texto del cliente (solo su longitud).
+    """
+    start = time.perf_counter()
+    if not _breaker_allows_call():
+        logger.info("intent_llm_router_shipping_check result=%s ms=0 error=- query_chars=%d",
+                    MOMENT_BREAKER_OPEN, len(query or ""))
+        return MOMENT_BREAKER_OPEN
+    error_name = "-"
+    try:
+        client = _get_router_client()
+        response = await asyncio.wait_for(
+            client.complete(SHIPPING_CHECK_PROMPT, moment_user_message(query)),
+            timeout=_router_timeout_s(),
+        )
+        result = parse_shipping_label(response.content)
+    except Exception as error:  # noqa: BLE001 -- nunca rompe la respuesta
+        result, error_name = MOMENT_FAILED, type(error).__name__
+    _breaker_record(success=result != MOMENT_FAILED)
+    logger.info("intent_llm_router_shipping_check result=%s ms=%.0f error=%s query_chars=%d",
+                result, (time.perf_counter() - start) * 1000, error_name, len(query or ""))
+    return result
+
+
 def should_rescue(intent_result: Optional[IntentDetectionResult], effective_threshold: float) -> bool:
     """
     ¿Este resultado acabaria hoy en el menu de ayuda? (disparador T1)
@@ -636,6 +724,21 @@ def apply_kb_moment(decision: RouterDecision, moment: str) -> RouterDecision:
     return decision
 
 
+def apply_kb_shipping(decision: RouterDecision, answer: str) -> RouterDecision:
+    """
+    R-51 envios: en la ruta de PAGINA DE AYUDA, cuando el enrutador dijo envios (SHIPPING_CHECK_TOPICS).
+      shopping       -> product_search: la busqueda de productos; R-41 anade coste, plazo o destino de envio.
+                        Ej.: "hi do u sell silk scarves with free shipping?".
+      cualquier otra -> la MISMA decision del enrutador (order, policy, invalid, failed, breaker_open): la pagina
+                        de envios, como sin esta rama. "order" no se manda a otra pagina en este cambio.
+    El elapsed_ms del enrutador se conserva (la pregunta registra su propio tiempo en su log).
+    """
+    if answer == LABEL_SHIPPING_SHOPPING:
+        return RouterDecision(label=LABEL_PRODUCT_SEARCH, route=ROUTE_ROUTER_PRODUCT_SEARCH,
+                              elapsed_ms=decision.elapsed_ms, model=decision.model)
+    return decision
+
+
 def apply_router_decision(intent_result: IntentDetectionResult, decision: RouterDecision) -> IntentDetectionResult:
     """
     Devuelve el resultado de intencion que el handler debe usar despues de la capa LLM.
@@ -762,6 +865,8 @@ async def route_with_llm(intent_result: Optional[IntentDetectionResult], query: 
     productos tambien se consultan, pero solo pueden pasar a una pagina post-compra.
     R-58: con INTENT_ROUTER_MOMENT_KB_ROUTE encendido, en la ruta de pagina de ayuda la pregunta de momento
     decide cuando el enrutador dice devoluciones o cambios de pedido (apply_kb_moment).
+    R-51 envios: con INTENT_ROUTER_SHIPPING_SHOPPING encendido, en la ruta de pagina de ayuda una pregunta propia
+    decide cuando el enrutador dice envios: solo una compra con condicion de envio pasa a productos (apply_kb_shipping).
     """
     if not is_router_enabled():
         return intent_result
@@ -809,6 +914,19 @@ async def route_with_llm(intent_result: Optional[IntentDetectionResult], query: 
         logger.info(
             "intent_llm_router_kb_moment label=%s moment=%s page=%s changed=%s before=%s",
             decision.label, moment, "products" if final.route == ROUTE_ROUTER_PRODUCT_SEARCH else final.label,
+            "yes" if final.label != decision.label else "no", before,
+        )
+        decision = final
+    elif (check_shipping_shopping_enabled() and decision.route == ROUTE_ROUTER_TOPIC
+          and decision.label in SHIPPING_CHECK_TOPICS):
+        # R-51 envios: el enrutador mira el TEMA ("envios"); una compra con condicion de envio acababa en la pagina
+        # de envios sin ver el producto. Una pregunta propia decide; solo "shopping" cambia la ruta.
+        answer = await check_shipping_shopping(query)
+        final = apply_kb_shipping(decision, answer)
+        # Linea propia para Cloud Logging (sin el texto del cliente), como intent_llm_router_kb_moment.
+        logger.info(
+            "intent_llm_router_kb_shipping label=%s answer=%s page=%s changed=%s before=%s",
+            decision.label, answer, "products" if final.route == ROUTE_ROUTER_PRODUCT_SEARCH else final.label,
             "yes" if final.label != decision.label else "no", before,
         )
         decision = final
