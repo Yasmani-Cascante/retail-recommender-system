@@ -972,6 +972,49 @@ def has_specific_entities(query: str, sub_intent: Optional[str]) -> bool:
 # PUBLIC API — Contextual Answer Generation
 # ═══════════════════════════════════════════════════════════════════════
 
+# ─────────────────────────────────────────────────────────────────────────────
+# R-61 (12/12/2026): reglas de respuesta para las paginas de politica (todo menos product_sizing)
+# ─────────────────────────────────────────────────────────────────────────────
+# DCT "Lo que la politica no dice" (docs/.../Evaluacion_Integral_16092026/DCT_Lo_Que_La_Politica_No_Dice_11122026.md).
+# El modelo contestaba "Si" con algo parecido a lo preguntado ("next day" -> "Yes, priority 1-2 days"), incluia el
+# caso en una categoria que la pagina acota ("Espana (peninsula y Baleares)" -> "llega sin problema a Gran Canaria")
+# y llamaba "el documento" a la pagina, que la clienta no ve.
+# Validado con un conjunto independiente (r61w, 44 preguntas x 3 idiomas x 3 repeticiones, seccion 24 del DCT):
+# afirma lo que la pagina no dice 17/207 -> 0/207; datos inventados 19 -> 0; controles "si" 117/117 sin cambios.
+#
+# IMPORTANTE: el texto es IDENTICO, byte a byte, a la variante validada `prompt_r61_v2c.py` (sha256 b399c791...).
+# La prueba tests/unit/test_r61_policy_answer_rules.py comprueba la huella del prompt de sistema resultante
+# (es/en/fr) contra la registrada en las ejecuciones de validacion. Si se cambia una sola letra, la validacion
+# ya no aplica y hay que repetirla.
+#
+# 1) Apertura: no empezar con "Si"/"No"; primero lo que dice la pagina, despues la conclusion.
+R61_OPENING_RULE = (
+    " Do not start your answer with 'Yes' or 'No' (or their equivalent in the language of your reply). First state"
+    " what the document says about what the customer asks, then give the conclusion. If the document offers something"
+    " similar but different (for example a slower delivery time, another amount, another place, another order of"
+    " steps or another option), say what the document offers and that it does not mention what the customer asked."
+)
+# 2) Fuente: "nuestra politica de envios indica...", nunca "el documento".
+R61_NAMING_RULE = (
+    " When you say what the information states, refer to it as the store's policy or guide (for example 'Our"
+    " shipping policy states...' or 'According to our care guide...'), never as 'the document' or 'the text':"
+    " the customer does not see any document."
+)
+# 3) Alcance: no dar por incluido un caso que la pagina deja fuera de una categoria acotada ni un punto de un rango.
+#    Primero dice cuando SI se puede incluir (Mallorca en "Baleares", un anillo en "joyeria"), para no volver timido
+#    al modelo. Los ejemplos son genericos a proposito: no aparecen en ninguna pagina.
+R61_SCOPE_RULE = (
+    " Treat a specific case the customer mentions (a place, a date, a product, an amount) as covered only when the"
+    " policy clearly covers it, for example a region the policy names in full or a product type inside a category"
+    " the policy lists. If the policy names a broader category but limits it (for example 'country X (only regions"
+    " A and B)'), or gives a range (for example '10-15 days'), do not conclude that a case outside that limit, or one"
+    " specific point of the range, is included or guaranteed: say what the policy states and that it does not"
+    " mention that specific case."
+)
+# Las tres juntas, en este orden, al final del prompt de sistema (como en la validacion).
+R61_POLICY_ANSWER_RULES = R61_OPENING_RULE + R61_NAMING_RULE + R61_SCOPE_RULE
+
+
 async def generate_contextual_answer(
     query: str,
     kb_document: str,
@@ -1166,6 +1209,9 @@ async def _generate_contextual_answer_core(
             f"{product_mention_instruction}"
             f"If the document does not contain the specific information asked, say so clearly and briefly."
         )
+        # R-61 (12/12/2026): reglas de respuesta validadas (ver R61_POLICY_ANSWER_RULES arriba). Se anaden al
+        # final, igual que en la validacion; tallas (rama de arriba) no cambia.
+        system_prompt += R61_POLICY_ANSWER_RULES
 
     # Build optional sizing context block if size_profile and product_context are provided
     sizing_context = ""
