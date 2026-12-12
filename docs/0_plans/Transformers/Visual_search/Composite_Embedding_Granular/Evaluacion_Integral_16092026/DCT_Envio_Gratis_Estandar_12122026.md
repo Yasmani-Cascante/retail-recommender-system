@@ -150,3 +150,44 @@ Probado en el laboratorio (PowerShell 7, falsos de `gcloud`/`docker`, servidores
   `main_unified_redis.py` ni dependencia en `kb_router.py`). Cualquiera puede lanzar una sincronización completa con
   Shopify. Aparte de R-62.
 - **Checkout de Shopify distinto de las páginas** (R-61 DCT, sección 18), anotado para después [Y].
+
+## 11. Resultado en producción (12/12): CUMPLE [V]
+
+Secuencia ejecutada (evidencia en `r62_despliegue_12122026`):
+
+| Hora | Paso | Resultado |
+|---|---|---|
+| 16:22-16:25 | `r62_0 -Fase antes` en `00359-qtd` | 30 peticiones, 0 errores (`sondas_r62_antes.jsonl` 57459235) |
+| 16:26 | `r62_2` | 862 en verde; commits `91e141b` (A) y `d73c6ae` (C) |
+| 16:32-16:33 | escrituras en Shopify (Claude) | sin `userErrors`; detalle abajo |
+| 16:34 | `r62_1` (primer intento) | CUMPLE; sync 13/13 páginas; envíos es/en/fr = `80c90dd1` / `20763496` / `3321e85c`; devoluciones sin cambios (`kb_comprobacion_r62.json` 0bfbb808) |
+| 16:47-16:51 | `r62_3` | imagen `d73c6ae` con digest `sha256:cbef19b0…`; revisión **`retail-recommender-00360-gxb`** con el 100 % del tráfico |
+| 18:46-18:48 | `r62_0 -Fase despues` | 30 peticiones, 0 errores, todas en `00360-gxb` (`sondas_r62_despues.jsonl` 955af642) |
+| 18:49 | `r62_4` | (e1)-(e5) CUMPLE (`salida_r62_4.txt` aad5ddfc, `servicio_despues_r62.json` ed0b4366) |
+
+Escrituras en Shopify, comprobadas por el sistema que las recibe:
+- **es**: antes de escribir, el digest era el esperado (envíos `0f8ed584`, FAQ `5c48d99f`). Después, el digest de Shopify es exactamente el sha del HTML previsto: envíos `d442e424`, FAQ `a6464d1f`.
+- **en/fr**: `translationsRegister` con el digest nuevo, `outdated=false`. Shopify no da digest de las traducciones. Las de envíos quedan comprobadas por el sha exacto del markdown en la base de conocimiento (r62_1 y e2). Las de la FAQ solo por el guardado sin errores: su sha en la base de conocimiento (es `3f4a3022`, en `654989b3`, fr `571d53b0`) no se midió.
+
+Frase de R-41 en producción (C1-C4, 3/3 rondas):
+- es "Envío estándar gratis en compras mayores a $50 USD."
+- en "Free standard shipping on orders over $50 USD."
+- fr "Livraison standard gratuite pour les achats supérieurs à 50 USD."
+
+La frase de antes aparece 6 veces en las sondas "antes" (C1 y C4 en es, 3 rondas) y 0 en las "después". K1-K3 dan párrafos idénticos a los de antes, K6 sigue sin párrafo, y las rutas de las 10 sondas no cambian.
+
+Observaciones:
+- **Ventana sin datos**: de 16:34 (sync) a 16:51 (despliegue), unos 17 minutos, la revisión `00359-qtd` tenía la ficha vieja con la página nueva. El párrafo de envíos solo daba la frase de cierre ("pagina_cambiada"): menos información, nada falso. Es el comportamiento previsto en la sección 3.
+- **Consola**: en Windows PowerShell 5.1 los acentos se ven mal ("Env├¡o") porque la consola usa otra página de códigos. Los ficheros `.jsonl` están en UTF-8 y tienen el texto correcto. Las salidas de `Tee-Object` en 5.1 se guardan en UTF-16.
+- `pwsh` (PowerShell 7) no está instalado en el equipo; los scripts funcionan en `powershell` 5.1.
+
+Vuelta atrás, si hiciera falta:
+1. `r62_vuelta_atras.ps1` (tráfico a `00359-qtd`).
+2. Restaurar los 6 textos de Shopify desde `lab/html_actual.json` y `lab/faq_actual.json`.
+3. Repetir `r62_1` con el sha de antes.
+
+Pendiente:
+- push (Yasmani);
+- checkout de Shopify distinto de las páginas;
+- `/api/v1/kb/sync` sin autenticación;
+- R-61 v2c.
