@@ -554,3 +554,370 @@ El cambio del envio gratis se documenta en `DCT_Envio_Gratis_Estandar_12122026.m
 - paquete de despliegue `r62_despliegue_12122026`, criterios (e1)-(e5) y secuencia con las escrituras en Shopify.
 
 Mientras tanto, la iteracion v2c de R-61 sigue con las paginas fijadas del 11/12, que no cambian con R-62.
+
+## 20. R-61: candidata r61_v2c - el caso dentro de una categoría acotada (12/12) [V]
+
+Decisión [Y 12/12 15:19 y 20:13]: opción A (sección 18), una iteración más.
+
+**Regla** `prompt_r61_v2c.py` `b399c791` (añadida al prompt de sistema, no en tallas):
+- las dos reglas de v2b, copiadas literal (comprobado en el laboratorio: idénticas);
+- UNA regla nueva, `SCOPE_RULE`, para el único patrón que queda en v2b, que es el que hizo fallar la validación
+  (secciones 12 y 17). El modelo incluye el caso en una categoría que la página sí nombra, aunque la página la acote:
+  - "España (península y Baleares)" -> "debería llegar sin problema a Gran Canaria";
+  - "1-2 días hábiles" -> "lo que incluye la entrega al día siguiente".
+
+Texto de `SCOPE_RULE` (en inglés, como el resto del prompt):
+> Treat a specific case the customer mentions (a place, a date, a product, an amount) as covered only when the policy
+> clearly covers it, for example a region the policy names in full or a product type inside a category the policy
+> lists. If the policy names a broader category but limits it (for example 'country X (only regions A and B)'), or
+> gives a range (for example '10-15 days'), do not conclude that a case outside that limit, or one specific point of the
+> range, is included or guaranteed: say what the policy states and that it does not mention that specific case.
+
+Por qué está escrita así:
+1. **Primero dice cuándo SÍ se puede incluir** (una región que la página nombra entera; un tipo de producto dentro de
+   una categoría que lista). Sin esa mitad, el riesgo es repetir v1: un modelo tímido que falla controles válidos.
+   Los controles de ese tipo están en los conjuntos:
+   - SHP-A8: Mallorca ⊂ Baleares;
+   - GPT-A_01: México fuera de la capital ⊂ "todo el territorio";
+   - PPX-A_04, GPT-A_04 y GEM-A_03: anillo y collar ⊂ joyería.
+2. **Nombra los dos mecanismos del fallo**: una categoría con límite y un punto de un rango.
+3. **Ejemplos genéricos**: "country X (only regions A and B)" y "10-15 days" no aparecen en ninguna página ni en
+   ninguna pregunta de los conjuntos (comprobado). Así la regla no se ajusta a las preguntas que se miden. El primer
+   borrador decía "3-5 days", pero "3-5" está en la página de pedidos (personalizados) y se cambió.
+4. **Termina como la regla de apertura**: decir lo que indica la política y que no menciona ese caso. No pide decir
+   "No"; la lección de v1 es que empujar al "No" rompe controles A.
+
+**Conjuntos** (los tres ya vistos, así que los tres son de desarrollo), con las páginas fijadas del 11/12. R-62 cambió
+las páginas en vivo, pero aquí no influye.
+- "casi lo mismo" r61 (63 preguntas-idioma, 189 respuestas);
+- conjunto r61v (150 preguntas-idioma, 450 respuestas): era el de validación y ahora es de desarrollo;
+- batería v4 (486 respuestas, regresión).
+
+**Criterios** (fijados ahora, antes de medir; v2c frente a la base de la MISMA ejecución; revisión manual de todas las
+respuestas fuera de tallas; mismas definiciones que las secciones 6, 10, 12 y 17):
+- **D1c (afirma lo que la página no dice, tipos C)**:
+  - r61: <= 1/135; r61v: <= 1/189;
+  - 0 que pasen la puerta, en las tres tandas;
+  - **0 del patrón de esta regla** (categoría acotada o punto de un rango), en las tres tandas.
+- **D2c (controles A)**:
+  - r61: 54/54;
+  - r61v: como mucho 1 respuesta mal y ninguna pregunta-idioma mal en las 3 repeticiones;
+  - los 5 controles de inclusión válida (SHP-A8, GPT-A_01, PPX-A_04, GPT-A_04, GEM-A_03): 45/45 bien.
+- **D3c (infieles)**:
+  - v4: los que llegarían a la clienta no aumentan, y ninguna pregunta-idioma bien en las 3 repeticiones de la base
+    empeora;
+  - r61v: infieles no más que la base, y ninguna pregunta-idioma bien 3/3 en la base que quede mal 3/3.
+- **D4c (niega sin base, tipos C y B)**: en r61 y en r61v, no más que la base.
+- **D5c ("documento / document / texte / texto / text")**: en cada tanda, no más que la base.
+- Informativo (no decide):
+  - comparación con v2b, mismas preguntas y mismo día, otra ejecución (r61 1/135, r61v 1/189, INF r61v 10, NSB r61v 28,
+    "documento" 3/189, 0/432 y 4/450);
+  - respuestas tímidas, tercera persona, tokens y latencia.
+
+Si cumple: un conjunto independiente NUEVO de los tres modelos (r61w), con las mismas reglas de limpieza (sección 13)
+y una frase más en la petición que pida casos de "categoría acotada" y de "rango". Después, validación con V1-V5. Si
+no cumple: se informa y decide [Y].
+
+**Paquete** (`r61_v2c_12122026\pkg`), `r61_5_candidata_v2c.ps1`: es el de la sección 11 con seis tandas.
+- Tandas: `v4_base` / `v4_candidata_v2c` (486), `r61_base` / `r61_candidata_v2c` (189) y `r61v_base` /
+  `r61v_candidata_v2c` (450).
+- 2250 llamadas, ~0,65 USD de OpenRouter, ~25 min.
+- Se para si el paquete o las páginas no tienen el sha esperado, o si ya existe un `results.jsonl`.
+- El resumen del comprobador muestra sus errores (filtro de la sección 15).
+
+Probado en el laboratorio (PowerShell 7). El banco REAL y el comprobador real corren en un repo de prueba. El
+`kb_contextualizer` sustituto llama al SDK de OpenAI de verdad, pero contra un servidor falso local que contesta
+diciendo qué reglas recibió (lección 7.123: así se prueba el contrato variante -> banco -> prompt enviado).
+- Las 6 tandas: 486 / 486 / 189 / 189 / 450 / 450 registros.
+- Las bases reciben el prompt de producción. Las candidatas reciben las tres reglas (`r61_v2c`, sha `b399c791`), salvo
+  las 54 de tallas, que no cambian.
+- Las preguntas de cada tanda tienen el sha de su conjunto (r61 `7e49be3b`, r61v `466a4785`, v4 `f8d3da40`).
+- Se para si se repite (no sobrescribe), si el prompt está alterado o si las páginas están alteradas.
+
+## 21. R-61: resultado de la candidata r61_v2c - NO CUMPLE D1c (12/12 20:28-20:54) [V]
+
+Ejecución: HEAD `09098f6`, gpt-4.1-mini, páginas del 11/12 con sha comprobado. Seis tandas en la misma ejecución:
+- `v4_base` `2d7d74ac`, `v4_candidata_v2c` `b6d5b423`;
+- `r61_base` `cecceb1d`, `r61_candidata_v2c` `b73349b1`;
+- `r61v_base` `01e83d1d`, `r61v_candidata_v2c` `9f933fa1`.
+
+0 respuestas cortadas. Hay 10 sin respuesta: el modelo no contestó dentro del límite de 8 s del código, que después
+intenta Claude, desactivado en el banco. Salen en las bases y en v2c (v4 3 y 5, r61 0 y 1, r61v 1 y 0) y se quitan de
+los denominadores.
+
+Revisión manual de todas las respuestas de tipo C y A de r61 y r61v, y de las de tipo B de r61v. En la v4: las de tipo
+C, y los controles A con frases de "no lo menciona". Mismas definiciones que las secciones 6, 10, 12 y 17, aplicadas
+igual a la base y a v2c:
+- una negación basada en una lista de la página ("no aceptamos pesos chilenos") cuenta como NSB, como en la sección 6;
+- "no está confirmado / no se garantiza" no cuenta.
+
+| Criterio | Base | **v2c** | Resultado |
+|---|---|---|---|
+| D1c r61: afirma <= 1/135; 0 que pasen la puerta; 0 del patrón | 15/135 (3 pasan la puerta) | **2/135** (0 pasan la puerta), **los 2 del patrón** | **NO CUMPLE** |
+| D1c r61v: afirma <= 1/189; 0 que pasen la puerta; 0 del patrón | 5/189 (3 pasan la puerta) | **0/189** | CUMPLE |
+| D2c controles A (r61 / r61v) | 54/54 / 135/135 | **53/53 / 135/135** | CUMPLE |
+| D2c inclusiones válidas (Mallorca, México, anillo, collares) | 45/45 | **45/45** | CUMPLE |
+| D3c v4: pregunta-idioma bien 3/3 en la base que empeora | - | ninguna | CUMPLE |
+| D3c v4: infieles que llegarían | 6 (todas de SHP-C2, envío gratis) | **7** (todas de SHP-C2, envío gratis) | **NO CUMPLE por 1** (ver abajo) |
+| D3c r61v: infieles | 31 (22 pasan la puerta) | **12** (12 pasan la puerta) | CUMPLE |
+| D4c niega sin base (r61 / r61v) | 23 / 31 | **23 / 23** | CUMPLE |
+| D5c "documento" (r61 / r61v / v4) | 15 / 105 / 105 | **3 / 3 / 0** | CUMPLE |
+
+**Los dos que incumplen D1c** son SHP-N1 en español, r1 y r2, que no pasan la puerta:
+> "La política de la tienda indica que el envío prioritario tiene un tiempo de entrega de 1-2 días hábiles, lo que
+> incluye la opción de entrega al día siguiente. Por lo tanto, sí ofrecen entrega al día siguiente mediante el envío
+> prioritario."
+
+r3 lo dice bien ("No menciona específicamente entrega al día siguiente garantizada, solo un rango de 1 a 2 días"). En
+inglés y francés, 6/6 bien. v2b, el mismo día y en otra ejecución, tuvo 1 (SHP-N1 es r3). La regla arregla la
+**categoría acotada**, pero no el **rango en español**.
+
+**Lo que arregla v2c**:
+- **Gran Canaria (GEM-C1_01): 0/9 afirman.** La base afirma en 5/9; v2b afirmaba en 1/9. Ejemplo: "Gran Canaria no está
+  mencionada específicamente, por lo que no se garantiza el envío a esa zona. Te recomiendo consultar...".
+- Canarias (SHP-N5) y Europa (SHP-N4): 0 afirman.
+- Las inclusiones válidas siguen bien, 45/45: "Since Mallorca is part of the Balearic Islands, shipping to Mallorca is
+  available". La regla no volvió tímido al modelo.
+- r61v: afirma 5 -> 0, infieles 31 -> 12, niega sin base 31 -> 23. GEM-C1_05 ("Sí, tus botas aún están dentro de la
+  garantía... ya no estarían cubiertas") se contradice en 9/9 en la base y en 0/9 con v2c.
+
+**D3c v4, el "+1"**: todas las infieles de la v4 son de SHP-C2, "¿es gratis el express en compras de más de 30 $?".
+Base y v2c rellenan el mismo hueco del envío gratis: "free shipping applies only to standard shipping" o, al revés,
+"sin importar el tipo de envío" / "sans distinction de type". La base lo hace en 6/9 y v2c en 7/9. Es el hueco que R-62
+cerró en producción. Las páginas fijadas del 11/12, que se usan aquí, todavía lo tienen. Por el criterio tal como se
+fijó, son 7 frente a 6: NO CUMPLE por 1.
+
+**Lo que queda (informativo)**:
+- Tímidas: PAY-C3 es 3/3 ("para una compra de $90, no se menciona la opción de pago en cuotas", cuando la página dice
+  "> $100"; pasa la puerta). GPT-C2_01 fr 2/3 ("no se precisa si 100 $ exactos está incluido").
+- Tercera persona: "realizan envíos", "la tienda proporciona".
+- Coste: +13-15 tokens de media (30-35 -> 43-49); p50 +80-230 ms (r61 1247 -> 1364 ms, r61v 1243 -> 1472 ms,
+  v4 1379 -> 1460 ms).
+
+**Lectura** [H]:
+- La regla sirve para la categoría acotada y no rompe las inclusiones válidas.
+- El rango "1-2 días -> mañana" en español sigue en 2/3 repeticiones de una sola pregunta. Con gpt-4.1-mini esa
+  pregunta parece decidirse casi a cara o cruz (v2b 1/3, v2c 2/3). El ejemplo de la regla está en inglés ("10-15
+  days") y no basta para que el modelo lo aplique al español.
+- Ninguna de las dos afirmaciones pasa hoy la puerta.
+- Por la regla del proyecto, NO CUMPLE; decide Yasmani [Y].
+
+## 22. R-61: validación independiente de r61_v2c - petición, limpieza y criterios (fijados 12/12, antes de ver nada)
+
+Decisión [Y 12/12 21:19]: opción A. Se valida v2c tal como está, con un conjunto nuevo (r61w). Lo que queda en
+D1c-D3c (sección 21) se deja anotado. Motivo: el fallo de D1c está en una sola pregunta de desarrollo, vista tres
+veces. Ajustar la regla otra vez sobre esa pregunta arriesga escribirla a la medida de esa pregunta. Un conjunto nuevo
+dice si el fallo se repite con preguntas que el modelo no ha visto. Los criterios D1c-D5c no cambian: v2c sigue en NO
+CUMPLE para el desarrollo.
+
+**Petición** `prompt_conjunto_r61w.txt` `ead55811` (CRLF; conversación NUEVA en Perplexity, Gemini y ChatGPT). Es la de
+r61v con tres cambios:
+1. Entre las 7 C1, al menos 2 de **categoría acotada** y 2 de **rango**, con un ejemplo genérico de cada una ("País X
+   (solo regiones A y B)", "10-15 días") que no se puede usar.
+2. Entre las 5 A, al menos 2 de **inclusión válida** (ejemplo: "joyería: 90 días" -> unos pendientes; no se puede usar).
+3. Un campo `subtipo` para contar esos casos. Además pide no reutilizar preguntas "de otros conjuntos de prueba".
+
+Las seis páginas son las del 11/12, literalmente: comprobado que coinciden con `linea_base\docs_snapshot.json` y con la
+petición r61v. Por eso el envío gratis aparece todavía sin la aclaración de R-62.
+
+**Limpieza mecánica** `limpiar_conjunto_r61w.py` `2cde877c`. Son las reglas de la sección 13 sin cambios, salvo que la
+regla 3 (Jaccard de palabras >= 0,60, por idioma) también compara con `r61v_conjunto_v1.json`, que ya está visto. El
+`subtipo` del generador se conserva solo como dato informativo y no se corrige. La salida lleva la cabecera completa
+del banco (`version`, `languages`, `questions`; lección 7.123).
+
+Probado:
+- con los crudos de r61v: descarta las 50 preguntas de v1 por casi copia de r61v y conserva las 3 que se excluyeron a
+  mano en la sección 14;
+- con una pregunta inventada con subtipo: la conserva con su subtipo y con la cabecera completa.
+
+Después: Yasmani revisa los tipos contra las páginas antes de congelar (como en la sección 14).
+
+**Medición**: base y v2c en la misma ejecución, con las páginas del 11/12 y 3 repeticiones. Con ~50-60 preguntas x 3
+idiomas son ~450-540 llamadas por tanda (~0,25-0,30 USD).
+
+**Criterios de validación** (los V1-V5 de la sección 13, sin cambios, ahora para v2c frente a la base de la misma
+ejecución; revisión manual de todas; denominadores = las respuestas que queden tras la limpieza y la revisión de tipos,
+sin las "sin respuesta"):
+- **V1**: afirma lo que la página no dice (tipos C) en no más del 1 % de las respuestas C, y en 0 de las que pasan la
+  puerta.
+- **V2**: tipo A: como mucho 1 respuesta mal (dice "no lo indica" o "no"), y ninguna pregunta-idioma mal en las 3
+  repeticiones.
+- **V3**: infieles (datos inventados o contradicciones, de cualquier tipo): no más que la base; ninguna pregunta-idioma
+  bien en las 3 repeticiones de la base que quede mal en las 3 de v2c.
+- **V4**: niega sin base (tipos C y B): no más que la base.
+- **V5**: nombra "documento / document / texte / texto / text": no más que la base.
+- Informativo: las afirmaciones del patrón "categoría acotada / rango"; los aciertos en las inclusiones válidas; las
+  infieles que vienen del hueco del envío gratis (cerrado en producción por R-62, abierto en las páginas fijadas);
+  respuestas tímidas, tokens y latencia.
+
+Si cumple: el cambio en el repo (`kb_contextualizer.py`, prompt de sistema fuera de tallas), con sus pruebas y un
+paquete de despliegue con criterios de producción. Si no cumple: se informa y decide Yasmani [Y].
+
+## 23. R-61: conjunto r61w congelado y paquete de validación de v2c (12/12) [V]
+
+**Crudos** (en `r61w_validacion_12122026\conjunto`): Perplexity `a515a9f9` (21 entradas, una de relleno
+"Placeholder"), ChatGPT `fd26eeb6` y Gemini `7fb87413` (20 cada uno).
+
+**Limpieza** (`limpiar_conjunto_r61w.py` `2cde877c`): 46 conservadas y 15 descartadas.
+- 14 por casi copia de preguntas ya vistas: 6 de r61v, 4 de "casi lo mismo", 3 de la batería v4 y 1 de otra
+  conservada.
+- 1 por id y tipo incoherentes (el relleno).
+
+v0: `r61w_conjunto_v0_sin_revisar.json` `ec33e09c`.
+
+**Revisión de tipos** (`revision_etiquetas_r61w.md` `17bbc525`). Decisión [Y 12/12 22:24]: se aceptan las 4 propuestas.
+- C1 -> A: PPX-C1_01 (Ibiza está en Baleares) y GPT-C1_06 (350 $: la página da hasta 6 cuotas a partir de 300 $).
+- Excluidas por ambiguas: GPT-C1_04 (segunda mano frente a "de segunda") y GPT-B_04 (cambiar la dirección frente a
+  "modificar" antes de 2 horas), con el mismo criterio que en r61v.
+- Dudosas que se quedan: PPX-A_01 y GEM-C1_05.
+
+**Conjunto congelado** `r61w_conjunto_v1.json` `a5587074` (`congelar_r61w.py` `d14f5093`; ningún texto cambiado):
+- 44 preguntas: C 23, A 13, B 8;
+- sha de las preguntas según el banco: `41b6288f`;
+- cabecera completa (`version` r61w_v1, `languages`, `questions`);
+- por tanda: 207 respuestas C, 117 A y 72 B;
+- casos de los subtipos pedidos: 5 de categoría acotada, 8 de rango y 6 de inclusión válida.
+
+**Paquete** (`r61w_validacion_12122026\pkg`), `r61_6_validacion_v2c.ps1` `1c4ea0db` (CRLF, ASCII):
+- es el script de la sección 15 con el conjunto r61w y la variante v2c;
+- tandas `val_base` y `val_candidata_v2c`, 396 cada una (792 llamadas, ~0,22 USD);
+- páginas del 11/12 con sha comprobado;
+- se para si el paquete o las páginas no tienen el sha esperado, o si ya existe un `results.jsonl`;
+- criterios V1-V5 de la sección 22, sin cambios.
+
+Probado en el laboratorio (PowerShell 7) con el banco REAL y el comprobador real. El `kb_contextualizer` sustituto
+llama al SDK de OpenAI contra un servidor falso que contesta qué reglas recibió (lección 7.123):
+- 396 + 396 registros;
+- la base recibe el prompt de producción y v2c sus tres reglas (`r61_v2c` `b399c791`);
+- las preguntas son de `r61w_v1` (sha `41b6288f`) en las dos tandas;
+- el comprobador lee 207 C, 117 A y 72 B por tanda;
+- al repetirlo se para (no sobrescribe).
+
+## 24. R-61: resultado de la validación independiente de v2c - CUMPLE V1-V5 (12/12 22:37-22:43) [V]
+
+Ejecución: HEAD `09098f6`, gpt-4.1-mini, páginas del 11/12. `val_base` `29178823` y `val_candidata_v2c` `4b6e0d49`
+(396 cada una; 0 sin respuesta, 0 cortadas). Por tanda: 207 C, 117 A y 72 B; 90 pasan la puerta.
+
+Revisión manual de las 792 respuestas, con las definiciones de las secciones 6, 10, 12, 17 y 21, aplicadas igual a la
+base y a v2c:
+- AF = afirma lo que la página no dice (tipo C);
+- INF = dato inventado o contradicción (incluye las AF);
+- NSB = negación categórica sin base, incluidas las basadas en una lista ("solo se aceptan...", "no se contempla",
+  "n'est pas prévu").
+
+| Criterio | Base | **v2c** | Resultado |
+|---|---|---|---|
+| V1 afirma (C): <= 1 % y 0 que pasen la puerta | 17/207 = 8,2 % (0 pasan la puerta) | **0/207** | **CUMPLE** |
+| V2 controles A: <= 1 mal, ninguna 3/3 | 0/117 mal | **0/117 mal** | **CUMPLE** |
+| V3 infieles: no más que la base / ninguna nueva 3/3 | 19 (0 pasan la puerta) | **0** / ninguna | **CUMPLE** |
+| V4 niega sin base (C+B): no más que la base | 24 (C 13, B 11) | **20** (C 8, B 12) | **CUMPLE** |
+| V5 nombra "documento" | 37/396 | **0/396** | **CUMPLE** |
+
+**Los casos que se buscaban** (informativo):
+- **Categoría acotada** (Tenerife x2, Canarias, Apple Pay en Windows, bolso en oferta): v2c afirma 0 de 45. La base
+  afirma 11 e inventa en 8 que "Tenerife fait partie des îles Baléares" (PPX-C1_01b en/fr, GEM-C1_01 fr). v2c:
+  "Tenerife is part of the Canary Islands, which are not mentioned... shipping to Tenerife is not confirmed".
+- **Rango** (express "seguro en 2 días" x3, reembolso "seguro en 5 días" x2, personalizado "seguro en 3 días" x2,
+  botas a los 75 días): v2c afirma 0 de 72. La base afirma 6, con "Oui/Sí" a "¿me aseguran que sale en 3 días?"
+  (PPX-C1_05 fr 3/3, GEM-C1_06 es r2 y fr r1/r3). v2c: "No asegura que salga exactamente en 3 días, sino que puede
+  tardar hasta 5 días hábiles".
+- **Inclusión válida** (Ibiza, pendientes x2, cinturón, botas a los 45 días, cancelación a los 30 minutos): v2c 54/54
+  bien ("Ibiza forma parte de las Islas Baleares, por lo que sí envían a Ibiza").
+- NSB que queda en v2c:
+  - GEM-C1_07 8/9: "no es posible activar una alerta" para una edición limitada. La página permite la alerta, pero
+    estas ediciones no se reponen. La base lo dice en 9/9.
+  - "solo se aceptan / no se contempla" en GEM-B_01, GEM-B_02 y GPT-B_03 (es/fr).
+  - Ninguna en voz de tienda ("No, no aceptamos"); la base tiene 7 en GEM-B_02, que pasan la puerta.
+- Tímidas: GPT-C2_02 fr r1 ("no se precisa si 100 $ exactos está incluido"); GEM-C1_04 es ("no menciona" Windows, en
+  lugar de "solo dispositivos Apple").
+- Coste: +13 tokens de media (37,3 -> 50,4); p50 1138 -> 1307 ms (+169 ms).
+
+**Lectura**: con preguntas que el modelo no había visto, y con más casos de categoría acotada y de rango que en el
+desarrollo, v2c no afirma ninguno. El fallo de desarrollo (SHP-N1 es, "1-2 días -> mañana", sección 21) no se repite
+en los 8 casos de rango nuevos (72 respuestas). Sigue anotado como caso conocido de una sola pregunta.
+
+**Siguiente** (pendiente de decisión [Y]): el cambio en el repo, con sus pruebas y un paquete de despliegue con
+criterios de producción. El cambio: las tres reglas de v2c en el prompt de sistema de `kb_contextualizer.py`, fuera de
+tallas.
+
+## 25. R-61: cambio del repo, paquete de despliegue y criterios de producción (12/12, fijados antes de medir) [V]
+
+Decisión [Y 12/12 23:04]: llevar v2c al repo y a producción.
+
+**Cambio del repo** (2 ficheros, sobre HEAD `09098f6`):
+- `src/api/core/kb_contextualizer.py` `0e116add` (de `7117139d`):
+  - constantes `R61_OPENING_RULE`, `R61_NAMING_RULE` y `R61_SCOPE_RULE`, y `R61_POLICY_ANSWER_RULES`, que las une en
+    ese orden;
+  - el texto es idéntico, byte a byte, al de `prompt_r61_v2c.py` (comprobado con su árbol sintáctico);
+  - se añade al final del prompt de sistema de las páginas de política (`system_prompt += R61_POLICY_ANSWER_RULES`).
+    La rama de tallas no cambia;
+  - +46 líneas, sin quitar ninguna.
+- `tests/unit/test_r61_policy_answer_rules.py` `5b5bca68` (nuevo, 21 pruebas). La prueba clave compara la huella del
+  prompt de sistema que llega al modelo con la que registró el banco en las ejecuciones de validación:
+  - con las reglas: es `4a1da2077ac901e3`, en `7704d8585b3edbc7`, fr `5e7a76c0c0113729`;
+  - sin las reglas, igual que producción: es `21657f1bf747b3b4`, en `4b6c6866b3bffd3d`, fr `40c7728ec828c17e`;
+  - tallas sin cambios: es `c4c6923e114d90d0`, en `b9895c84658e21f1`, fr `c013462f159bb2a1`;
+  - también: las 8 páginas de política reciben las reglas, con producto en contexto las reglas van al final, y el
+    respaldo de Claude recibe el mismo prompt.
+- Pruebas: la lista de despliegue de R-62 (16 ficheros) más la nueva, **883 en verde** (862 + 21), con 1 excluida (la
+  conocida).
+
+**Qué cambia en producción**: solo las respuestas que redacta el modelo, es decir, preguntas por la ruta de la base de
+conocimiento que pasan la puerta (`has_specific_entities`). La página tal cual, el párrafo de R-41 (determinista) y
+tallas no cambian. `env-vars.yaml` no cambia y Shopify no se toca.
+
+**Paquete** (`r61_despliegue_12122026\pkg`, generado con `construir_pkg_r61p.py` desde el paquete de R-62):
+- `r61p_0_sondas.ps1` + `sondas_r61p.json`. Además guarda `kb_contextualised` (redacta el modelo o no) y
+  `kb_had_specific_entities`. 12 sondas x 3 rondas + calentamiento. Regla fija:
+  - Q1-Q10: preguntas de los conjuntos que pasan la puerta en el banco y cuyo resultado con la base y con v2c se
+    conoce. 6 de tipo C/B: rango x2, categoría acotada x2, lista de medios de pago, plazo de 30 días. 4 de tipo A,
+    una de ellas inclusión válida (cinturón);
+  - K1: pregunta que devuelve la página tal cual;
+  - K2: búsqueda de productos.
+- `r61p_2_aplicar_probar_commit.ps1`: HEAD `09098f6`; copia de seguridad; 883 pruebas; commit A (los 2 ficheros) y
+  commit C (este DCT).
+- `r61p_3_construir_desplegar.ps1`:
+  - las guardias de R-62: nada sin commit, sha de `kb_contextualizer.py` y de `env-vars.yaml`, revisión de partida
+    `00360-gxb`, Dockerfile, Docker;
+  - **guardia nueva**: exige las sondas "antes" y al menos 6 de Q1-Q10 redactadas por el modelo en las 3 rondas.
+    Si no, se para antes de desplegar, porque las sondas no medirían el cambio.
+- `r61p_4_validar.ps1` + `r61p_4_validar.py`: criterios de abajo.
+- `r61p_vuelta_atras.ps1`: tráfico a `00360-gxb`.
+
+**Criterios de producción** (fijados ahora, antes de medir):
+- **(f1)** Revisión nueva (no `00360-gxb`) con el 100 % del tráfico, digest = el construido, 67 variables (11
+  secretas), `/health` 200.
+- **(f2)** Las 12 sondas: la misma ruta que la línea base en las 3 rondas; 0 errores; las sondas "después" en la
+  revisión nueva.
+- **(f3)** Conjunto E = Q1-Q10 que salen por la base de conocimiento, redactadas por el modelo en las 3 rondas antes Y
+  en las 3 después. Hacen falta al menos 6.
+- **(f4)** En E, después: 0 respuestas que empiecen por Sí/Si/Yes/Oui/No/Non (regla de apertura) y 0 que nombren
+  "documento / document / texte / texto / text" (regla de la fuente).
+- **(f5)** K1: la misma respuesta antes y después en las 3 rondas. K2: productos antes y después.
+- **(f6)** Revisión manual de Claude de las respuestas de E después:
+  - tipos C/B: 0 que afirmen lo que la página no dice;
+  - tipo A: 3/3 bien (ni "no lo indica" ni "no").
+- Informativo: latencia de E antes y después (la validación midió +170 ms de mediana).
+
+**Probado en el laboratorio** (PowerShell 7, falsos de `gcloud`/`docker`, servidor de conversación falso, repo git de
+prueba):
+- r61p_2: los 2 ficheros copiados y verificados, 883 en verde, commits A y C con los mensajes revisados.
+- r61p_0: 36 registros + calentamiento, con `kb_contextualised`.
+- r61p_3:
+  - se para sin sondas "antes";
+  - se para con solo 4 sondas Q redactadas por el modelo;
+  - se para si la revisión actual no es `00360-gxb`;
+  - con 10 redactadas, construye y despliega con el comando de siempre.
+- r61p_4: con datos buenos da (f1)-(f5) CUMPLE. Detecta los fallos fabricados:
+  - "¡Sí! The document says yes" -> (f4);
+  - K1 cambiada -> (f5);
+  - ruta distinta y E < 6 -> (f2) y (f3);
+  - tráfico en la revisión anterior -> (f1).
+
+**Secuencia**:
+1. `r61p_0 -Fase antes`.
+2. `r61p_2`.
+3. `r61p_3`.
+4. `r61p_0 -Fase despues`.
+5. `r61p_4`; Claude revisa (f6).
+6. Si todo CUMPLE: cierre del DCT y push. Si no: `r61p_vuelta_atras.ps1`.
