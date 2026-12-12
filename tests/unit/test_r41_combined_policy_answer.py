@@ -289,3 +289,73 @@ class TestStartAndFinish:
         assert cpa.append_policy_paragraph("Te muestro estas botas.", "Envío gratis...") == "Te muestro estas botas.\n\nEnvío gratis..."
         assert cpa.append_policy_paragraph("Texto", "") == "Texto"
         assert cpa.append_policy_paragraph(None, "P") == "P"
+
+
+# ── 5. R-62: el envio gratis nombra la modalidad (DCT "Lo que la politica no dice", secciones 18-19) ─────────────────
+# Decision [Y 12/12/2026]: el envio gratis aplica solo al envio estandar. Las paginas de Shopify dicen ahora
+# "Envio estandar GRATIS en compras mayores a $50 USD (los envios express y prioritario mantienen su precio)" y la ficha
+# guarda la modalidad en "free_shipping_method" con esa cita.
+FREE_SENTENCE = {
+    "es": "Envío estándar gratis en compras mayores a $50 USD.",
+    "en": "Free standard shipping on orders over $50 USD.",
+    "fr": "Livraison standard gratuite pour les achats supérieurs à 50 USD.",
+}
+OLD_FREE_SENTENCE = {   # la frase de antes, que no nombraba ninguna modalidad
+    "es": "Envío gratis en compras mayores a $50 USD.",
+    "en": "Free shipping on orders over $50 USD.",
+    "fr": "Livraison gratuite pour les achats supérieurs à 50 USD.",
+}
+
+
+# Linea del envio gratis en el markdown de la pagina de envios (texto que sirve la base de conocimiento), antes y despues
+OLD_PAGE_LINE = {
+    "es": "- **Envío GRATIS** en compras mayores a $50 USD",
+    "en": "- **FREE shipping** on orders over $50 USD",
+    "fr": "- **Livraison GRATUITE** pour les achats supérieurs à 50 USD",
+}
+NEW_PAGE_LINE = {
+    "es": "- **Envío estándar GRATIS** en compras mayores a $50 USD (los envíos express y prioritario mantienen su precio)",
+    "en": "- **FREE standard shipping** on orders over $50 USD (express and priority shipping keep their price)",
+    "fr": "- **Livraison standard GRATUITE** pour les achats supérieurs à 50 USD (les livraisons express et prioritaire gardent leur prix)",
+}
+
+
+class TestR62FreeShippingMethod:
+    @pytest.mark.parametrize("lang", ["es", "en", "fr"])
+    def test_cost_paragraph_names_standard(self, lang):
+        """Con la pagina y la ficha nuevas, la frase dice 'estandar' y nunca la frase ambigua de antes."""
+        fichas, hashes, titles = facts_by_lang(lang)
+        p = pf.build_policy_paragraph(["shipping_cost"], lang, "envio", fichas, hashes, titles)
+        assert p.data_written["policy_shipping"] is True
+        assert p.text.startswith(FREE_SENTENCE[lang]), p.text
+        assert OLD_FREE_SENTENCE[lang] not in p.text
+
+    @pytest.mark.parametrize("lang", ["es", "en", "fr"])
+    def test_method_is_quoted_from_the_page(self, lang):
+        """La modalidad sale de una cita literal de la pagina (verify_ficha ya lo exige; aqui se comprueba el campo)."""
+        fichas, _, _ = facts_by_lang(lang)
+        method = fichas["policy_shipping"]["free_shipping_method"]
+        assert method["value"].casefold() in method["evidence"].casefold()
+        assert pf._plain(method["evidence"]) in pf._plain(page_text("policy_shipping", lang))
+
+    @pytest.mark.parametrize("lang", ["es", "en", "fr"])
+    def test_ficha_without_method_keeps_the_old_sentence(self, lang):
+        """Otra tienda (o una pagina que no lo dice): sin el campo, la frase de siempre; nada se deduce."""
+        fichas, hashes, titles = facts_by_lang(lang)
+        ficha = dict(fichas["policy_shipping"])
+        del ficha["free_shipping_method"]
+        p = pf.build_policy_paragraph(["shipping_cost"], lang, "envio", {**fichas, "policy_shipping": ficha}, hashes, titles)
+        assert p.text.startswith(OLD_FREE_SENTENCE[lang]), p.text
+
+    @pytest.mark.parametrize("lang", ["es", "en", "fr"])
+    def test_old_page_text_gives_no_data(self, lang):
+        """Transicion: si la base de conocimiento aun sirve la pagina de ANTES de R-62, la ficha nueva no escribe datos
+        (guardia por hash) y la respuesta solo nombra la pagina. La pagina de antes se reconstruye con la linea exacta."""
+        fichas, _, titles = facts_by_lang(lang)
+        old_text = page_text("policy_shipping", lang).replace(NEW_PAGE_LINE[lang], OLD_PAGE_LINE[lang])
+        assert old_text.count(OLD_PAGE_LINE[lang]) == 1
+        p = pf.build_policy_paragraph(["shipping_cost"], lang, "envio", fichas,
+                                      {"policy_shipping": pf.content_sha256(old_text)}, titles)
+        assert p.data_written["policy_shipping"] is False
+        assert p.reasons["policy_shipping"] == "pagina_cambiada"
+        assert "50" not in p.text

@@ -10,7 +10,7 @@ At AI-Shoppings we offer nationwide shipping with the best delivery times.
 
 ### Shipping Costs
 
-- **FREE shipping** on orders over $50 USD
+- **FREE standard shipping** on orders over $50 USD (express and priority shipping keep their price)
 - **Standard shipping:** $5.99 USD
 - **Express shipping:** $12.99 USD
 - **Priority shipping:** $19.99 USD

@@ -10,7 +10,7 @@ Chez AI-Shoppings, nous proposons des livraisons dans tout le pays avec les meil
 
 ### Frais d'expédition
 
-- **Livraison GRATUITE** pour les achats supérieurs à 50 USD
+- **Livraison standard GRATUITE** pour les achats supérieurs à 50 USD (les livraisons express et prioritaire gardent leur prix)
 - **Livraison standard :** 5,99 USD
 - **Livraison express :** 12,99 USD
 - **Livraison prioritaire :** 19,99 USD

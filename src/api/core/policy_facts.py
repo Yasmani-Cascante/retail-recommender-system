@@ -85,6 +85,8 @@ TEXTS = {
         "money": "${amount} {currency}",
         "and": "y",
         "free": "Envío gratis en compras mayores a {threshold}.",
+        # R-62 [Y 12/12]: si la ficha dice a que modalidad aplica el envio gratis, se nombra ("Envio estandar gratis...")
+        "free_method": "Envío {method} gratis en compras mayores a {threshold}.",
         "costs": "Costos de envío: {items}.",
         "cost_item": "{name} {money}",
         "times": "Plazos de entrega: {items}.",
@@ -107,6 +109,7 @@ TEXTS = {
         "money": "${amount} {currency}",
         "and": "and",
         "free": "Free shipping on orders over {threshold}.",
+        "free_method": "Free {method} shipping on orders over {threshold}.",
         "costs": "Shipping costs: {items}.",
         "cost_item": "{name} {money}",
         "times": "Delivery times: {items}.",
@@ -127,6 +130,7 @@ TEXTS = {
         "money": "{amount} {currency}",
         "and": "et",
         "free": "Livraison gratuite pour les achats supérieurs à {threshold}.",
+        "free_method": "Livraison {method} gratuite pour les achats supérieurs à {threshold}.",
         "costs": "Frais de livraison : {items}.",
         "cost_item": "{name} {money}",
         "times": "Délais de livraison : {items}.",
@@ -240,7 +244,15 @@ def _shipping_sentences(t: dict, f: dict, page_topics: List[str], has_date: bool
             continue
         if topic == "shipping_cost":
             if f.get("free_shipping_min_order"):
-                s.append(t["free"].format(threshold=_money(t, f, f["free_shipping_min_order"]["value"])))
+                threshold = _money(t, f, f["free_shipping_min_order"]["value"])
+                # R-62: "free_shipping_method" (opcional) = la modalidad a la que la pagina aplica el envio gratis, con
+                # su cita. Con el dato, la frase la nombra; sin el (otra tienda, o una pagina que no lo dice), queda
+                # la frase de antes, que no nombra ninguna modalidad. Nunca se deduce la modalidad: sale de la ficha.
+                method = f.get("free_shipping_method")
+                if method:
+                    s.append(t["free_method"].format(method=method["value"], threshold=threshold))
+                else:
+                    s.append(t["free"].format(threshold=threshold))
             items = [t["cost_item"].format(name=m["name"]["value"], money=_money(t, f, m["cost"]["value"]))
                      for m in f.get("methods", []) if m.get("cost")]
             if items:

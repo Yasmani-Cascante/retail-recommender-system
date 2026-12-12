@@ -10,7 +10,7 @@ En AI-Shoppings ofrecemos envíos a todo el país con los mejores tiempos de ent
 
 ### Costos de Envío
 
-- **Envío GRATIS** en compras mayores a $50 USD
+- **Envío estándar GRATIS** en compras mayores a $50 USD (los envíos express y prioritario mantienen su precio)
 - **Envío estándar:** $5.99 USD
 - **Envío express:** $12.99 USD
 - **Envío prioritario:** $19.99 USD

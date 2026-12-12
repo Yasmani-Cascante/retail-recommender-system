@@ -1,22 +1,26 @@
 {
  "store": "ai-shoppings",
  "schema": "policy_facts/1",
- "notes": "R-41 opcion 2 (DCT 7.76): ficha de politica de la tienda demo, escrita a mano en el laboratorio (05/12/2026) desde las paginas que sirve la base de conocimiento y verificada con policy_facts.verify_ficha. page_title: titulo de la pagina en Shopify (traducciones Translate & Adapt leidas el 05/12). Si la tienda cambia una pagina, su sha256 deja de coincidir y la respuesta solo nombra la pagina, sin datos, hasta que se actualice esta ficha.",
+ "notes": "R-41 opcion 2 (DCT 7.76): ficha de politica de la tienda demo, escrita a mano en el laboratorio (05/12/2026) desde las paginas que sirve la base de conocimiento y verificada con policy_facts.verify_ficha. page_title: titulo de la pagina en Shopify (traducciones Translate & Adapt leidas el 05/12). Si la tienda cambia una pagina, su sha256 deja de coincidir y la respuesta solo nombra la pagina, sin datos, hasta que se actualice esta ficha. R-62 (12/12/2026): las tres fichas de envios se rehacen con el texto nuevo de la pagina (envio gratis solo estandar [Y]); campo nuevo free_shipping_method.",
  "fichas": [
   {
    "schema": "policy_facts/1",
    "store": "ai-shoppings",
    "page": "policy_shipping",
    "lang": "es",
-   "source_content_sha256": "d876164b14389d54a0348d9e32c8cbe0c8958a15aa210600a290b274b8fd38a1",
-   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]",
+   "source_content_sha256": "80c90dd1e022f953d7d4c7038cda6ac01e69cd56d2fee139813104b0d733f7c4",
+   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]; R-62 (12/12/2026): envio gratis solo estandar [Y], pagina actualizada",
    "currency": {
     "value": "USD",
-    "evidence": "Envío GRATIS en compras mayores a $50 USD"
+    "evidence": "Envío estándar GRATIS en compras mayores a $50 USD (los envíos express y prioritario mantienen su precio)"
    },
    "free_shipping_min_order": {
     "value": "50",
-    "evidence": "Envío GRATIS en compras mayores a $50 USD"
+    "evidence": "Envío estándar GRATIS en compras mayores a $50 USD (los envíos express y prioritario mantienen su precio)"
+   },
+   "free_shipping_method": {
+    "value": "estándar",
+    "evidence": "Envío estándar GRATIS en compras mayores a $50 USD (los envíos express y prioritario mantienen su precio)"
    },
    "methods": [
     {
@@ -116,15 +120,19 @@
    "store": "ai-shoppings",
    "page": "policy_shipping",
    "lang": "en",
-   "source_content_sha256": "fdc4829b37d24fd0ded34e7f5a91829511f2fcda905bb9bc2cfb8cfb310dc0c1",
-   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]",
+   "source_content_sha256": "207634968488bd52f54e8abd38d63aa8ad7c2d303076bd6475807929696cea33",
+   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]; R-62 (12/12/2026): envio gratis solo estandar [Y], pagina actualizada",
    "currency": {
     "value": "USD",
-    "evidence": "FREE shipping on orders over $50 USD"
+    "evidence": "FREE standard shipping on orders over $50 USD (express and priority shipping keep their price)"
    },
    "free_shipping_min_order": {
     "value": "50",
-    "evidence": "FREE shipping on orders over $50 USD"
+    "evidence": "FREE standard shipping on orders over $50 USD (express and priority shipping keep their price)"
+   },
+   "free_shipping_method": {
+    "value": "standard",
+    "evidence": "FREE standard shipping on orders over $50 USD (express and priority shipping keep their price)"
    },
    "methods": [
     {
@@ -224,15 +232,19 @@
    "store": "ai-shoppings",
    "page": "policy_shipping",
    "lang": "fr",
-   "source_content_sha256": "670e9da50f56486f5276e51f936609ed8dd58afb1d4d63029efd583f8e225315",
-   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]",
+   "source_content_sha256": "3321e85c21cf33ca318f992353a0f57261db15f0ec17487595406e7cd1ca3317",
+   "extraction": "manual (laboratorio 05/12/2026), revisar [Y]; R-62 (12/12/2026): envio gratis solo estandar [Y], pagina actualizada",
    "currency": {
     "value": "USD",
-    "evidence": "Livraison GRATUITE pour les achats supérieurs à 50 USD"
+    "evidence": "Livraison standard GRATUITE pour les achats supérieurs à 50 USD (les livraisons express et prioritaire gardent leur prix)"
    },
    "free_shipping_min_order": {
     "value": "50",
-    "evidence": "Livraison GRATUITE pour les achats supérieurs à 50 USD"
+    "evidence": "Livraison standard GRATUITE pour les achats supérieurs à 50 USD (les livraisons express et prioritaire gardent leur prix)"
+   },
+   "free_shipping_method": {
+    "value": "standard",
+    "evidence": "Livraison standard GRATUITE pour les achats supérieurs à 50 USD (les livraisons express et prioritaire gardent leur prix)"
    },
    "methods": [
     {
