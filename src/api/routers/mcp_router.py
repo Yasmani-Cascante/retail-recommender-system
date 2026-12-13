@@ -845,6 +845,40 @@ async def process_conversation(
                         "conversation_history" if _history_rule == "no_text_language"
                         else "conversation_history_short"
                     )
+
+        # EVENTO lang_decision (13/12/2026): SOLO OBSERVACION (no cambia detected_language). Una linea por mensaje con
+        # lo que dijo cada senal, para elegir con trafico real entre R-48b (activo), R-48c y "NAV" (ver
+        # language_detection.py). Sin el texto del mensaje. Interruptor LANG_DECISION_LOG_ENABLED (apagado si falta).
+        # Todo dentro de try: si algo falla, aviso lang_decision_log_error y la peticion sigue igual.
+        try:
+            from src.api.utils.language_detection import lang_decision_log_enabled as _ldl_enabled
+            if _ldl_enabled():
+                from src.api.utils.language_detection import (
+                    language_from_conversation_turns as _ldl_from_turns,
+                    is_short_unmarked_message as _ldl_short,
+                )
+                _ldl_turns = (
+                    list(getattr(conversation_session, "turns", None) or [])
+                    if conversation_session is not None else []
+                )
+                logger.info(
+                    "lang_decision",
+                    # session_id [Y 13/12]: permite leer la conversacion en el gestor de sesiones (que ya guarda
+                    # turns[].user_query, con su caducidad) para revisar los casos dudosos; el evento sigue sin texto.
+                    session_id=(str(real_session_id)[:128] if real_session_id else None),
+                    text_lang=_text_lang,                                              # B' sobre el mensaje
+                    body_lang=(str(conversation.language)[:10].lower() if conversation.language else None),
+                    header_lang=((request.headers.get("Accept-Language") or "")[:2].lower() or None),
+                    history_lang=(
+                        _ldl_from_turns(_ldl_turns, supported_languages=_CH_SUPPORTED) if _ldl_turns else None
+                    ),
+                    short_unmarked=bool(_ldl_short(conversation.query)),
+                    previous_turns=len(_ldl_turns),
+                    final_lang=detected_language,
+                    method=detection_method,
+                )
+        except Exception as _ldl_error:  # noqa: BLE001 -- la observacion nunca rompe la peticion
+            logger.warning("lang_decision_log_error", error=type(_ldl_error).__name__)
               
         # Obtener componentes necesarios con manejo robusto
         # mcp_client = None

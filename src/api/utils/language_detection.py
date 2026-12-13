@@ -453,6 +453,23 @@ def is_short_unmarked_message(text) -> bool:
         return False
 
 
+# ═══════════════════════════════════════════════════════════════
+# EVENTO lang_decision (13/12/2026): SOLO OBSERVACION, no cambia ninguna respuesta
+# ═══════════════════════════════════════════════════════════════
+# Decision [Y 13/12]: R-48b activo y R-48c apagado. Entre R-48b, R-48c y "NAV" (mensaje corto sin marca -> idioma
+# del navegador) decide un dato que los conjuntos de prueba no pueden dar: en el trafico REAL, con que frecuencia el
+# idioma del navegador no coincide con el idioma en que escribe la clienta, y con que frecuencia se cambia de idioma
+# con un mensaje corto. El router emite por cada mensaje un evento con lo que dijo cada senal (texto, cuerpo,
+# cabecera, conversacion) y el idioma final; con esos eventos se recalcula que habria hecho cada opcion.
+# NUNCA incluye el texto del mensaje (solo codigos de idioma, un booleano y un contador).
+# Interruptor LANG_DECISION_LOG_ENABLED ("true" para emitirlo; apagado si falta).
+
+
+def lang_decision_log_enabled() -> bool:
+    """LANG_DECISION_LOG_ENABLED == "true" (apagado si falta)."""
+    return _os.environ.get("LANG_DECISION_LOG_ENABLED", "false").strip().lower() == "true"
+
+
 def detect_language_from_request(
     request: Request,
     supported_languages: set = {"es", "en", "fr", "de", "it"},
