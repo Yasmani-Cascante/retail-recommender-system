@@ -1304,3 +1304,75 @@ que responde con el código real (base y nuevo):
 
 Push solo tras la validación (lo hace Yasmani). Después, aparte: deshabilitar la versión del secreto
 `perplexity-api-key` (R-28, no borrar).
+
+## 31. R-63 en producción: resultado y cierre (13/12 15:25-15:52) [V]
+
+**Ejecución** (Yasmani, salida completa en `r63_despliegue_13122026`):
+- Sondas «antes» en 00362-z9c: 42 peticiones, 0 errores (calentamiento 114 s: arranque en frío).
+- `/kb/sync` sin clave: **200** («antes», 7,6 s): queda constancia del hueco.
+- r63p_2: HEAD `d47047e`, 9 ficheros verificados por sha256, **1079 pruebas en verde**. Commits: `c2042b6` (A1
+  notas + R-64), `d8bb01f` (A2 kb/sync), `c3f4c05` (A3 R-25), `724defe` (A4 interruptores + pruebas) y `998c87e`
+  (C, DCT 30).
+- r63p_3: guardias bien; línea base N1-N8 por el camino esperado en 3/3 (los 3 grupos). Imagen `998c87e`, digest
+  `sha256:546a7616…0006`, revisión **retail-recommender-00363-nbg** con el 100 % del tráfico.
+- «Después», sin esperar (calentamiento 3,9 s): 42 peticiones, 0 errores, todas en 00363-nbg.
+- Evidencia:
+
+| Fichero | sha256 |
+|---|---|
+| `sondas_r63p_antes.jsonl` | eb3a20f5 |
+| `sondas_r63p_despues.jsonl` | a2d3e246 |
+| `kbsync_r63p_antes.json` | c71eb092 |
+| `kbsync_r63p_despues.json` | a2f143cf |
+| `servicio_despues_r63p.json` | 8528a113 |
+| `logs_despues_r63p.json` | 134aee01 |
+| `digest_r63p.txt` | c60a0721 |
+
+**Resultado** (criterios de la sección 30, sin cambiar):
+
+| Criterio | Resultado | Detalle |
+|---|---|---|
+| (h1) servicio | CUMPLE | 00363-nbg, 100 %, digest igual, 70 variables (10 secretas), sin `PERPLEXITY_API_KEY`, los 4 interruptores bien, /health 200 al primer intento |
+| (h2) sondas | CUMPLE | 0 errores; las 14 sondas por la misma ruta antes y después en las 3 rondas |
+| (h3) conjunto N | CUMPLE | N1-N8 (8, los 3 grupos) |
+| (h4) notas | **NO CUMPLE** | 7 de 8 bien (21 de 21 respuestas); N2: la nota sale 3/3, pero en español |
+| (h5) controles | CUMPLE | 6 de 6 medibles y bien: K1 urgencia igual que en R-60, K3 página igual byte a byte |
+| (h6) /kb/sync | CUMPLE | sin clave 403, clave equivocada 403, clave buena 200 (7,2 s) |
+| (h7) revisión manual | CUMPLE | ver abajo |
+
+- Logs de 00363-nbg (informativo): `kb_policy_note` 18 (lo esperado: N4-N5 recogida 6, N6-N8 cambios 9, K1 urgencia
+  3); `policy_ficha_stale` 0; `llm_empty_content` 0.
+- Latencia de N (mediana): 1599 ms antes, 1817 ms después.
+
+**Causa del único fallo (N2)** [V]:
+- «le sac seau en cuir, retrait en point relais possible ?» recibe TODA la respuesta en español: el texto de
+  productos y el párrafo R-41. Ya era así **antes** del despliegue: 3 de 3 respuestas «antes» con «Zonas de envío…»
+  en español.
+- Es **R-48** (una pregunta en francés se responde en español), registrado el 05/12, anterior a R-63.
+- La nota sale correcta y en el idioma del párrafo («La política no indica recogida en tienda ni en puntos de
+  recogida.», `pickup_note` true, 3/3), como debe.
+- Fallo de Claude al elegir las sondas: la línea base de N2 (P3 del diagnóstico 2) ya mostraba el párrafo en
+  español, y no se comprobó.
+
+**Revisión manual (h7)** de las 42 respuestas «después»:
+- N1 y N3: la nota es todo el párrafo de política (la recogida era el único tema), en su idioma.
+- N4 y N5: la nota y la página de envíos entera debajo. N6, N7 y N8: la nota y la página de devoluciones entera
+  debajo, en es/en/fr.
+- K1: igual que en R-60. K2: urgencia 1 vez, sin recogida. K3: la página sin nota. K4: el modelo, sin notas. K5: sin
+  párrafo. K6: la frase de cambios 1 vez, como desde R-41.
+- Ninguna respuesta afirma algo que la página no diga.
+
+**Decisión [Y 13/12 16:00]**: **aceptar y cerrar**. h4 NO CUMPLE queda escrito con su causa (R-48, anterior a R-63).
+La revisión 00363-nbg se queda. Push tras el commit de esta sección (lo hace Yasmani).
+
+**Qué queda**:
+- R-28, segunda mitad: deshabilitar (no borrar) la versión del secreto `perplexity-api-key`.
+- R-48: preguntas en francés por la ruta de productos respondidas en español (afecta también a las frases de R-41,
+  R-60 y R-63).
+- Destinos que la página no lista (D1-D4, D6).
+- «Click and collect» que va a la página de disponibilidad (P2, otra ficha).
+- R-39: arranque en frío.
+
+**Lección 7.126**: al elegir sondas, comprobar en la línea base no solo la ruta (7.125) sino también el **idioma**
+de la respuesta. Un criterio que exige la frase «en el idioma de la pregunta» mide también la detección de idioma.
+Si el idioma de la línea base ya está mal, la sonda mide un fallo anterior, no el cambio.
