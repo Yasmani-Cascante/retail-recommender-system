@@ -199,3 +199,71 @@ def has_date_reference(query: str) -> bool:
     """
     text = _normalize(query or "")
     return any(p.search(text) for p in _DATE_COMPILED)
+
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# R-60 (frases deterministas para los plazos), 13/12/2026: ¿pide la clienta una entrega URGENTE?
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Que resuelve (DCT seccion 27, diagnostico 2 en 00361-sln):
+#   "vestido negro, ¿me llega en 24h a Madrid?"   -> el parrafo R-41 listaba los plazos sin decir nada de las 24 h
+#   "si pido hoy, ¿me llega mañana?"               -> la pagina de envios salia tal cual, sin responder a "mañana"
+# Con esta regla el codigo anade UNA frase hecha con la ficha (policy_facts.build_urgency_note):
+#   "La politica no indica entregas en 24 horas, el mismo dia ni al dia siguiente: el envio mas rapido es el
+#    prioritario, de 1-2 dias habiles."
+# Decisiones [Y 13/12]: la frase va en los dos caminos (parrafo R-41 de productos y pagina de envios tal cual), texto
+# completo, y cuando la pregunta pide hoy/manana sale SOLO esta frase (la de "fechas concretas" queda para fechas
+# como "para el viernes" o "el 20 de diciembre").
+#
+# Que cuenta como urgente (texto normalizado: minusculas, sin tildes, signos como espacios):
+#   - 24 horas: "24h", "24 h", "24hs", "24 horas", "24 hours", "24 heures", "en/in/within 24"
+#   - mismo dia: "mismo dia", "same day" ("same-day" queda "same day"), "le jour meme", "meme jour"
+#   - dia siguiente: "dia siguiente", "next day", "next business day", "overnight", "lendemain", "jour suivant"
+#   - manana / tomorrow / demain
+#   - hoy / today / tonight / aujourd'hui / ce soir
+# Que NO cuenta (trampas medidas en las pruebas unitarias):
+#   - "por la manana", "esta manana", "pasado manana", "the day after tomorrow", "apres-demain": no piden entrega
+#     en un dia ("pasado manana" son dos dias: lo cubre la regla de fechas, que sigue anadiendo "no indica fechas")
+#   - "hoy" como dia del PEDIDO: "si pido hoy, ¿me llega el viernes?" pregunta por el viernes, no por hoy
+#   - "48h", "en 2 dias", "express": no son 24 h ni el mismo dia ni el siguiente
+# Limite conocido: "if I order it today" (con pronombre en medio) cuenta como urgente; la frase sigue siendo verdad
+# (solo dice lo que la politica no indica y el envio mas rapido de la pagina), solo sustituye a la de fechas.
+_URGENCY_PATTERNS = [
+    # 24 horas (cifra pegada o separada de la unidad)
+    r"\b24 ?(h|hs|hr|hrs|hora|horas|hour|hours|heure|heures)\b",
+    r"\b(en|in|within|under|sous|dans les) 24\b",
+    # el mismo dia
+    r"\b(mismo dia|same day|jour meme|meme jour)\b",
+    # al dia siguiente
+    r"\b(dia siguiente|next day|next business day|overnight|lendemain|jour suivant)\b",
+    # manana / tomorrow / demain, salvo momento del dia o "pasado manana" / "day after tomorrow" / "apres demain"
+    r"(?<!la )(?<!esta )(?<!pasado )\bmanana\b",
+    r"(?<!after )\btomorrow\b",
+    r"(?<!apres )\bdemain\b",
+    # hoy / today / aujourd'hui, salvo el dia del pedido ("si pido hoy", "if I order today", "si je commande
+    # aujourd'hui"). Cada lookbehind es de ancho fijo (requisito de re): uno por verbo.
+    r"(?<!pido )(?<!pedir )(?<!pedido )(?<!compro )(?<!comprar )(?<!compra )"
+    r"(?<!order )(?<!ordered )(?<!buy )(?<!purchase )"
+    r"(?<!commande )(?<!commander )(?<!achete )(?<!acheter )"
+    r"\b(hoy|today|tonight|aujourd hui|ce soir)\b",
+]
+_URGENCY_COMPILED: List[re.Pattern] = [re.compile(p) for p in _URGENCY_PATTERNS]
+
+
+def has_urgency_reference(query: str) -> bool:
+    """
+    ¿Pide la pregunta una entrega en 24 horas, el mismo dia, al dia siguiente, manana u hoy?
+
+    La usan el parrafo de politica (R-41, ruta de productos) y la pagina de envios tal cual (ruta de la base de
+    conocimiento) para anadir la frase de urgencia de la ficha. Funcion pura: sin red ni estado.
+
+    >>> has_urgency_reference("vestido negro, ¿me llega en 24h a Madrid?")
+    True
+    >>> has_urgency_reference("si pido hoy, ¿me llega mañana?")
+    True
+    >>> has_urgency_reference("si pido hoy, ¿me llega el viernes?")
+    False
+    >>> has_urgency_reference("¿cuánto tarda el envío?")
+    False
+    """
+    text = _normalize(query or "")
+    return any(p.search(text) for p in _URGENCY_COMPILED)

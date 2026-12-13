@@ -1,7 +1,7 @@
 {
  "store": "ai-shoppings",
  "schema": "policy_facts/1",
- "notes": "R-41 opcion 2 (DCT 7.76): ficha de politica de la tienda demo, escrita a mano en el laboratorio (05/12/2026) desde las paginas que sirve la base de conocimiento y verificada con policy_facts.verify_ficha. page_title: titulo de la pagina en Shopify (traducciones Translate & Adapt leidas el 05/12). Si la tienda cambia una pagina, su sha256 deja de coincidir y la respuesta solo nombra la pagina, sin datos, hasta que se actualice esta ficha. R-62 (12/12/2026): las tres fichas de envios se rehacen con el texto nuevo de la pagina (envio gratis solo estandar [Y]); campo nuevo free_shipping_method.",
+ "notes": "R-41 opcion 2 (DCT 7.76): ficha de politica de la tienda demo, escrita a mano en el laboratorio (05/12/2026) desde las paginas que sirve la base de conocimiento y verificada con policy_facts.verify_ficha. page_title: titulo de la pagina en Shopify (traducciones Translate & Adapt leidas el 05/12). Si la tienda cambia una pagina, su sha256 deja de coincidir y la respuesta solo nombra la pagina, sin datos, hasta que se actualice esta ficha. R-62 (12/12/2026): las tres fichas de envios se rehacen con el texto nuevo de la pagina (envio gratis solo estandar [Y]); campo nuevo free_shipping_method. R-60 (13/12/2026): campo nuevo same_or_next_day_delivery en las tres fichas de envios; null = la pagina no habla de entregas en 24 horas, el mismo dia ni al dia siguiente (comprobado sobre el texto real en las pruebas unitarias). Con null, la frase de urgencia puede decir que la politica no lo indica; sin el campo, nunca.",
  "fichas": [
   {
    "schema": "policy_facts/1",
@@ -112,6 +112,7 @@
     "value": true,
     "evidence": "Fecha estimada de entrega"
    },
+   "same_or_next_day_delivery": null,
    "page_title": "¿Cómo funcionan los envíos?",
    "page_handle": "como-funcionan-los-envios"
   },
@@ -224,6 +225,7 @@
     "value": true,
     "evidence": "Estimated delivery date"
    },
+   "same_or_next_day_delivery": null,
    "page_title": "How do shipments work?",
    "page_handle": "como-funcionan-los-envios"
   },
@@ -336,6 +338,7 @@
     "value": true,
     "evidence": "Date de livraison estimée"
    },
+   "same_or_next_day_delivery": null,
    "page_title": "Comment fonctionnent les envois ?",
    "page_handle": "como-funcionan-los-envios"
   },

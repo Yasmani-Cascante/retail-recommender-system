@@ -65,8 +65,9 @@ from src.api.core.policy_condition import (
     combined_answers_enabled,
     detect_policy_conditions,
     has_date_reference,
+    has_urgency_reference,
 )
-from src.api.core.policy_facts import build_policy_paragraph, content_sha256
+from src.api.core.policy_facts import TEXTS, build_policy_paragraph, build_urgency_note, content_sha256
 
 logger = logging.getLogger(__name__)
 
@@ -361,11 +362,17 @@ async def finish_policy_answer(task: Optional["asyncio.Task"], query: str, langu
             hashes[page] = await current_page_hash(kb, page, lang)
 
         # 3. El parrafo (codigo: plantillas + ficha; "la politica no indica ..." cuando la ficha no tiene el dato)
+        # R-60: con urgencia (24 h, mismo dia, dia siguiente, manana, hoy) la frase de urgencia sustituye a la de
+        # fechas si la ficha lo permite; urgency_note dice si salio (para las sondas y los metadatos).
+        urgency = has_urgency_reference(query)
         result = build_policy_paragraph(list(classification.topics), lang, query, fichas, hashes, titles,
-                                        has_date=has_date_reference(query))
+                                        has_date=has_date_reference(query), urgency=urgency)
+        urgency_text = build_urgency_note(TEXTS.get(lang), fichas.get("policy_shipping")) if urgency else None
         metadata.update({
             "applied": bool(result.text), "pages": result.pages, "data_written": result.data_written,
             "reasons": result.reasons, "chars": len(result.text),
+            "urgency": urgency,
+            "urgency_note": bool(urgency_text) and urgency_text in result.text,
         })
         # Token fijo `policy_answer` para contar en Cloud Logging (como product_stock_answer de R-40)
         logger.info("policy_answer topics=%s origin=%s pages=%s data=%s reasons=%s chars=%d",
@@ -376,6 +383,38 @@ async def finish_policy_answer(task: Optional["asyncio.Task"], query: str, langu
     except Exception as error:  # noqa: BLE001 -- nunca rompe la respuesta
         logger.warning("policy_answer_error stage=finish error=%s", type(error).__name__)
         return None
+
+
+def kb_page_urgency_note(query: str, language: Optional[str], page: Optional[str], page_text: Optional[str]) -> str:
+    """
+    R-60 [Y 13/12], ruta de la base de conocimiento: frase de urgencia para poner DELANTE de la pagina de envios
+    cuando esta sale tal cual ("si pido hoy, ¿me llega mañana?"). "" = nada que anadir. NUNCA lanza excepciones.
+
+    Garantias (las mismas que el parrafo R-41):
+      - solo la pagina de envios (policy_shipping) y los idiomas con plantillas (es, en, fr);
+      - solo si la pregunta pide urgencia (policy_condition.has_urgency_reference);
+      - guardia por hash: el texto que se va a mostrar es EXACTAMENTE la pagina con la que se hizo la ficha. Aqui no
+        hace falta otra llamada a la base de conocimiento: se compara el propio texto que llega.
+      - la frase la escribe build_urgency_note con la ficha (y None si la ficha no la permite).
+    No usa el interruptor COMBINED_POLICY_ANSWERS_ENABLED: es otra ruta (la de ayuda, sin productos).
+    """
+    try:
+        lang = (language or "").lower()
+        if page != "policy_shipping" or lang not in SUPPORTED_LANGUAGES or not page_text:
+            return ""
+        if not has_urgency_reference(query):
+            return ""
+        ficha = load_policy_facts().get((page, lang))
+        if ficha is None or ficha.get("source_content_sha256") != content_sha256(page_text):
+            logger.info("kb_urgency_note applied=0 reason=%s lang=%s", "sin_ficha" if ficha is None else "pagina_cambiada", lang)
+            return ""
+        note = build_urgency_note(TEXTS.get(lang), ficha) or ""
+        # Token fijo `kb_urgency_note` para contar en Cloud Logging
+        logger.info("kb_urgency_note applied=%d reason=%s lang=%s", int(bool(note)), "ok" if note else "ficha", lang)
+        return note
+    except Exception as error:  # noqa: BLE001 -- nunca rompe la respuesta
+        logger.warning("policy_answer_error stage=kb_urgency error=%s", type(error).__name__)
+        return ""
 
 
 def append_policy_paragraph(text: Optional[str], paragraph: Optional[str]) -> str:

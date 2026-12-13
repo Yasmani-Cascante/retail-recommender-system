@@ -99,6 +99,10 @@ TEXTS = {
         "returns_label": ", con la etiqueta de devolución prepagada",
         "no_dates": "La política no indica fechas de entrega concretas",
         "no_dates_eta": ": al enviarse tu pedido recibirás por correo la fecha estimada de entrega.",
+        # R-60 [Y 13/12]: entrega urgente (24 h, mismo dia, dia siguiente, manana, hoy). {method}/{days} = el envio
+        # mas rapido de la ficha. Solo dice lo que la politica NO indica y el plazo mas corto que SI indica.
+        "urgency": ("La política no indica entregas en 24 horas, el mismo día ni al día siguiente: "
+                    "el envío más rápido es el {method}, de {days} días hábiles."),
         "no_return_cost": "La política no indica si la devolución tiene costo.",
         "no_exchanges": "La política no menciona cambios de talla o de producto.",
         "no_in_store": "La política no menciona devoluciones en tienda ni en puntos de recogida.",
@@ -120,6 +124,8 @@ TEXTS = {
         "returns_label": ", with the prepaid return label",
         "no_dates": "The policy does not give specific delivery dates",
         "no_dates_eta": ": once your order ships, you will receive the estimated delivery date by email.",
+        "urgency": ("The policy does not indicate 24-hour, same-day or next-day delivery: "
+                    "the fastest option is {method} shipping, {days} business days."),
         "no_return_cost": "The policy does not say whether returns have a cost.",
         "no_exchanges": "The policy does not mention size or product exchanges.",
         "no_in_store": "The policy does not mention returns in store or at drop-off points.",
@@ -141,6 +147,8 @@ TEXTS = {
         "returns_label": ", avec l'étiquette de retour prépayée",
         "no_dates": "La politique n'indique pas de date de livraison précise",
         "no_dates_eta": " : une fois votre commande expédiée, vous recevrez par e-mail la date de livraison estimée.",
+        "urgency": ("La politique n'indique pas de livraison en 24 heures, le jour même ni le lendemain : "
+                    "la livraison la plus rapide est la livraison {method}, en {days} jours ouvrables."),
         "no_return_cost": "La politique n'indique pas si le retour est payant.",
         "no_exchanges": "La politique ne mentionne pas d'échange de taille ou de produit.",
         "no_in_store": "La politique ne mentionne pas de retour en magasin ni en point relais.",
@@ -195,7 +203,7 @@ class PolicyParagraph:
 
 def build_policy_paragraph(topics, lang: str, query: str, fichas: Dict[str, dict],
                            current_hashes: Dict[str, Optional[str]], titles: Dict[str, Optional[str]],
-                           has_date: bool = False) -> PolicyParagraph:
+                           has_date: bool = False, urgency: bool = False) -> PolicyParagraph:
     """
     topics         : temas detectados (shipping_cost, delivery_time, shipping_destination, returns)
     lang           : es | en | fr (otro idioma -> parrafo vacio, como R-40b con de/it)
@@ -203,6 +211,10 @@ def build_policy_paragraph(topics, lang: str, query: str, fichas: Dict[str, dict
     current_hashes : pagina -> kb_contents.content_hash actual de la pagina en este idioma (None = desconocido)
     titles         : pagina -> titulo de la pagina en este idioma (kb_contents.title)
     has_date       : la pregunta contiene una fecha o dia (policy_condition, reglas de fecha)
+    urgency        : R-60, la pregunta pide 24 h, mismo dia, dia siguiente, manana u hoy
+                     (policy_condition.has_urgency_reference). Con plazo de entrega y una ficha que lo permite, se
+                     anade la frase de urgencia EN LUGAR de la de fechas [Y 13/12]; si la ficha no lo permite, queda
+                     la de fechas como hasta ahora (nunca peor que antes).
     Reglas: sin ficha, o ficha de otra version de la pagina -> solo el cierre; sin titulo -> sin cierre.
     """
     t = TEXTS.get(lang)
@@ -225,7 +237,7 @@ def build_policy_paragraph(topics, lang: str, query: str, fichas: Dict[str, dict
             out.data_written[page], out.reasons[page] = False, "pagina_cambiada"
         else:
             out.data_written[page] = True
-            parts.extend(_shipping_sentences(t, ficha, page_topics, has_date) if page == "policy_shipping"
+            parts.extend(_shipping_sentences(t, ficha, page_topics, has_date, urgency) if page == "policy_shipping"
                          else _return_sentences(t, ficha, nq))
         if titles.get(page):
             closing_titles.append(titles[page])
@@ -237,7 +249,8 @@ def build_policy_paragraph(topics, lang: str, query: str, fichas: Dict[str, dict
     return out
 
 
-def _shipping_sentences(t: dict, f: dict, page_topics: List[str], has_date: bool) -> List[str]:
+def _shipping_sentences(t: dict, f: dict, page_topics: List[str], has_date: bool,
+                        urgency: bool = False) -> List[str]:
     s = []
     for topic in SHIPPING_TOPIC_ORDER:
         if topic not in page_topics:
@@ -262,7 +275,12 @@ def _shipping_sentences(t: dict, f: dict, page_topics: List[str], has_date: bool
                      for m in f.get("methods", []) if m.get("business_days")]
             if items:
                 s.append(t["times"].format(items=_join(items, t["and"])))
-            if has_date:
+            # R-60: con urgencia y ficha que lo permite, SOLO la frase de urgencia [Y 13/12]. Si no hay frase
+            # (ficha sin revisar, pagina que si habla de 24 h, plazos ilegibles), se sigue la regla de fechas de R-41.
+            note = build_urgency_note(t, f) if urgency else None
+            if note:
+                s.append(note)
+            elif has_date:
                 eta = f.get("tracking_email_with_estimated_date", {}) or {}
                 s.append(t["no_dates"] + (t["no_dates_eta"] if eta.get("value") else "."))
         elif topic == "shipping_destination":
@@ -288,3 +306,70 @@ def _return_sentences(t: dict, f: dict, nq: str) -> List[str]:
     if f.get("in_store_or_dropoff_returns") is None and re.search(_ASKS["in_store"], nq):
         s.append(t["no_in_store"])
     return s
+
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# 4. R-60 (frases deterministas para los plazos), 13/12/2026: la frase de urgencia
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# "La politica no indica entregas en 24 horas, el mismo dia ni al dia siguiente: el envio mas rapido es el
+#  prioritario, de 1-2 dias habiles."
+# Dos mitades, cada una con su garantia:
+#   1. "no indica ...": la ficha tiene el campo same_or_next_day_delivery a null = alguien leyo la pagina y esta NO
+#      habla de 24 h, mismo dia ni dia siguiente (la prueba unitaria lo comprueba sobre el texto real). Si el campo
+#      falta (ficha de otra tienda sin revisar) o tiene un valor (la pagina si lo dice), no hay frase.
+#   2. "el envio mas rapido es ...": el metodo con el plazo mas corto de la ficha (cada plazo con su cita literal,
+#      verify_ficha). Si dos metodos empatan, o un plazo no se puede leer, o el mas rapido es "0" o "1" dia (la
+#      pagina estaria prometiendo el dia siguiente), no hay frase.
+# Sin frase, quien llama sigue como antes de R-60 (regla de fechas en R-41; pagina tal cual en la ruta KB).
+
+# Plazo "5-7", "1-2", "3" (dias habiles). Tambien acepta guion largo y espacios ("1 – 2").
+_DAYS_RANGE = re.compile(r"^\s*(\d+)\s*(?:[-\u2013]\s*(\d+))?\s*$")
+
+
+def _days_bounds(days: str) -> Optional[Tuple[int, int]]:
+    """'1-2' -> (1, 2); '3' -> (3, 3); cualquier otra cosa -> None (no se adivina)."""
+    m = _DAYS_RANGE.match(str(days or ""))
+    if not m:
+        return None
+    low = int(m.group(1))
+    high = int(m.group(2)) if m.group(2) else low
+    return (low, high) if low <= high else None
+
+
+def fastest_method(f: dict) -> Optional[Tuple[str, str]]:
+    """
+    (nombre, plazo) del metodo de envio mas rapido de la ficha, ordenando por (minimo, maximo) de dias.
+    None si no hay metodos con plazo legible o si los dos primeros empatan (no se puede nombrar uno solo).
+    """
+    ranked = []
+    for m in f.get("methods", []) or []:
+        name = (m.get("name") or {}).get("value")
+        days = (m.get("business_days") or {}).get("value")
+        bounds = _days_bounds(days) if days is not None else None
+        if not name or bounds is None:
+            if days is not None:
+                return None          # un plazo ilegible: no se compara a ciegas
+            continue
+        ranked.append((bounds, name, str(days)))
+    if not ranked:
+        return None
+    ranked.sort(key=lambda item: item[0])
+    if len(ranked) > 1 and ranked[0][0] == ranked[1][0]:
+        return None
+    return ranked[0][1], ranked[0][2]
+
+
+def build_urgency_note(t: dict, f: dict) -> Optional[str]:
+    """Frase de urgencia con la plantilla del idioma `t` y la ficha `f`; None si alguna garantia falla."""
+    if not t or "urgency" not in t or not f:
+        return None
+    if "same_or_next_day_delivery" not in f or f["same_or_next_day_delivery"] is not None:
+        return None
+    fastest = fastest_method(f)
+    if fastest is None:
+        return None
+    name, days = fastest
+    low, high = _days_bounds(days)
+    if low < 1 or high < 2:
+        return None              # "0 dias" o "1 dia": la pagina ya indica entrega al dia siguiente
+    return t["urgency"].format(method=name, days=days)

@@ -708,6 +708,9 @@ async def get_mcp_conversation_recommendations(
                                     _handle,
                                 )
 
+                            # R-60: True solo si se antepuso la frase de urgencia a la pagina (rama "tal cual")
+                            kb_urgency_note_applied = False
+
                             if needs_contextualisation or intent_result.sub_intent == "product_sizing":
                                 logger.info(
                                     "🎯 Query has specific entities — contextualising KB answer "
@@ -752,6 +755,27 @@ async def get_mcp_conversation_recommendations(
                                 contextualised = False
                                 logger.info("📄 Generic query — returning KB document as-is")
 
+                                # R-60 (frases deterministas para los plazos) [Y 13/12/2026]:
+                                # "si pido hoy, ¿me llega mañana?" mostraba la pagina de envios entera
+                                # sin responder a "mañana". Si la pregunta pide urgencia (24 h, mismo
+                                # dia, dia siguiente, manana, hoy) y la pagina es EXACTAMENTE la de la
+                                # ficha (guardia por sha256), se antepone UNA frase escrita por codigo:
+                                #   "La política no indica entregas en 24 horas, el mismo día ni al día
+                                #    siguiente: el envío más rápido es el prioritario, de 1-2 días hábiles."
+                                # La pagina sigue debajo, sin cambios. Sin urgencia, sin ficha o con la
+                                # pagina cambiada, la respuesta es la de antes (la funcion devuelve "").
+                                try:
+                                    from src.api.core.combined_policy_answer import kb_page_urgency_note
+                                    _urgency_note = kb_page_urgency_note(
+                                        conversation_query, language, intent_result.sub_intent, kb_answer.answer
+                                    )
+                                except Exception as _urgency_e:  # noqa: BLE001 -- nunca rompe la respuesta
+                                    logger.warning(f"⚠️ R-60 urgency note skipped: {type(_urgency_e).__name__}")
+                                    _urgency_note = ""
+                                if _urgency_note:
+                                    final_answer = f"{_urgency_note}\n\n{kb_answer.answer}"
+                                    kb_urgency_note_applied = True
+
                             return {
                                 "type": "informational",
                                 # answer   → always the primary text the frontend should display.
@@ -789,6 +813,7 @@ async def get_mcp_conversation_recommendations(
                                     "knowledge_base_used": True,
                                     "kb_contextualised": contextualised,
                                     "kb_had_specific_entities": needs_contextualisation,
+                                    "kb_urgency_note": kb_urgency_note_applied,  # R-60
                                     "sources": kb_answer.sources,
                                     "related_links": kb_answer.related_links,
                                     "processing_time_ms": (time.time() - start_time) * 1000,
