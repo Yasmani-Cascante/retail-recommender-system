@@ -99,11 +99,14 @@ _FR_PATTERNS = [
 _MIN_SCORE_THRESHOLD = 2
 
 
-def detect_language_from_text(
+def _detect_language_regex(
     text: str,
     supported_languages: set = {"es", "en", "fr", "de", "it"},
 ) -> Optional[str]:
     """
+    R-48 (13/12/2026): detector ANTERIOR (patrones por idioma). Sin cambios: es el que se usa si el interruptor
+    LANG_DETECT_MODEL_ENABLED esta apagado o si el modelo no se puede cargar. Docstring original:
+
     Detect language from the actual text content of a query.
 
     This is the PRIMARY language signal -- it reflects what the user is
@@ -196,6 +199,142 @@ def detect_language_from_text(
     else:
         # best_score == 1 and other_score >= 1: ambiguous
         return None
+
+
+# ═══════════════════════════════════════════════════════════════
+# R-48 (13/12/2026): DETECCION B' = MARCAS EXCLUSIVAS + MODELO py3langid
+# ═══════════════════════════════════════════════════════════════
+# Problema medido (DCT_Deteccion_Idioma_13122026.md, 3405 preguntas de todas las sondas):
+#   el detector de patrones decide con UNA pista ("modo laxo": 1 punto contra 0) y su lista espanola tiene palabras
+#   que tambien son francesas ("le", "que", "disponible"). "le sac seau en cuir, retrait en point relais possible ?"
+#   -> es=1 ("le"), fr=0 -> espanol. Con el navegador en otro idioma fallaba el 30 % del frances, el 7,5 % del
+#   espanol y el 5 % del ingles.
+# Diseno B' [Y 13/12]:
+#   1. Marcas EXCLUSIVAS de un idioma (no existen en los otros): deciden solas.
+#        espanol: ¿ ¡ n con tilde
+#        frances: inversion ("est-ce", "est-il", "Acceptez-vous", "Puis-je", "respire-t-il"), contracciones con
+#                 apostrofo (d' l' j' qu' n' s' c' m' t' + vocal), y e/u/o con circunflejo y "oe" ligada
+#      Si aparecen marcas de los dos idiomas, no deciden y se pasa al paso 2.
+#   2. Modelo py3langid (copiado en src/api/utils/_vendor/py3langid, ver su README_VENDOR.md) sobre los idiomas que
+#      acepta quien llama (de los cinco es/en/fr/de/it):
+#        es/en/fr: decide si su probabilidad es >= 0,6;
+#        de/it   : decide solo si es >= 0,9 (sin contenidos en de/it todavia: mejor no forzar).
+#   3. Si el modelo no esta seguro: el detector de patrones ANTERIOR (_detect_language_regex), que acierta frases
+#      cortas como "aceptan Paypal?" (el arreglo de abril para quien escribe en espanol con el navegador en ingles).
+#      Si tampoco decide: None, y quien llama usa el idioma del cuerpo de la peticion o del navegador, como hasta ahora.
+# Resultado en el corpus (peor caso, navegador en otro idioma): es 0,3 %, en 0,3 %, fr 0,4 % (antes 7,5 / 5,0 / 30 %);
+# 0 de 14 preguntas en aleman o italiano empeoran. Umbrales elegidos sobre ese corpus: se validan con un conjunto
+# independiente (como r61w).
+# Interruptor LANG_DETECT_MODEL_ENABLED ("true" para usarlo; apagado si falta). Si el modelo no se puede cargar:
+# aviso `lang_detect_model_unavailable` (una vez) y se usa el detector de patrones. NUNCA lanza excepciones.
+
+import logging as _logging
+import os as _os
+import threading as _threading
+from pathlib import Path as _Path
+
+_lang_logger = _logging.getLogger(__name__)
+
+# Paso 1: marcas exclusivas
+_ES_EXCLUSIVE = re.compile(r"[\u00bf\u00a1\u00f1\u00d1]")          # ¿ ¡ ñ Ñ
+_FR_EXCLUSIVE = re.compile(
+    r"\best-(ce|il|elle|on)\b"                                     # est-ce, est-il...
+    r"|\b(d|l|j|qu|n|s|c|m|t)'[aeiouy\u00e9\u00e8\u00ea\u00e0\u00e2\u00ee\u00f4\u00fb\u0153h]"  # d'autres, l'article...
+    r"|[\u00ea\u00fb\u00f4\u0153\u00ca\u00db\u00d4\u0152]"       # e u o con circunflejo, oe ligada
+    r"|\b\w+-(je|tu|nous|vous|ils|elles|on)\b"                     # Puis-je, Acceptez-vous
+    r"|\b\w+-t-(il|elle|on)\b",                                    # respire-t-il
+    re.IGNORECASE,
+)
+
+# Paso 2: modelo
+_MODEL_LANGUAGES = ("es", "en", "fr", "de", "it")
+_MODEL_THRESHOLD_MAIN = 0.6       # es / en / fr
+_MODEL_THRESHOLD_EXTRA = 0.9      # de / it
+_MODEL_PATH = _Path(__file__).resolve().parent / "_vendor" / "py3langid" / "modelo" / "model.npz.xz"
+
+_model_lock = _threading.Lock()
+_model_state = {"identifier": None, "failed": False}
+
+
+def language_model_enabled() -> bool:
+    """LANG_DETECT_MODEL_ENABLED == "true" (apagado si falta)."""
+    return _os.environ.get("LANG_DETECT_MODEL_ENABLED", "false").strip().lower() == "true"
+
+
+def _get_language_model():
+    """
+    Carga el modelo UNA vez por proceso (unos 60 ms y unos 109 MB de memoria, medido el 13/12/2026).
+    Devuelve None si no se pudo cargar (y lo avisa una sola vez); nunca lanza excepciones.
+    """
+    if _model_state["identifier"] is not None or _model_state["failed"]:
+        return _model_state["identifier"]
+    with _model_lock:
+        if _model_state["identifier"] is None and not _model_state["failed"]:
+            try:
+                from src.api.utils._vendor.py3langid.langid import LanguageIdentifier
+                identifier = LanguageIdentifier.from_modelpath(str(_MODEL_PATH), norm_probs=True)
+                identifier.set_languages(list(_MODEL_LANGUAGES))
+                _model_state["identifier"] = identifier
+            except Exception as error:  # noqa: BLE001 -- sin modelo se usa el detector de patrones
+                _model_state["failed"] = True
+                _lang_logger.warning(
+                    "lang_detect_model_unavailable error=%s path_exists=%s",
+                    type(error).__name__, _MODEL_PATH.exists(),
+                )
+    return _model_state["identifier"]
+
+
+def _detect_language_model(text: str, supported_languages: set) -> Optional[str]:
+    """Pasos 1, 2 y 3 de B'. None = no se puede decidir con seguridad (decide el body / el navegador)."""
+    fr_mark = bool(_FR_EXCLUSIVE.search(text))
+    es_mark = bool(_ES_EXCLUSIVE.search(text))
+    if fr_mark and not es_mark and "fr" in supported_languages:
+        return "fr"
+    if es_mark and not fr_mark and "es" in supported_languages:
+        return "es"
+    identifier = _get_language_model()
+    if identifier is None:
+        return _detect_language_regex(text, supported_languages)
+    # Probabilidades del modelo SOLO entre los idiomas que acepta quien llama (renormalizadas)
+    ranked = [(lang, prob) for lang, prob in identifier.rank(text) if lang in supported_languages]
+    total = sum(prob for _lang, prob in ranked)
+    if ranked and total > 0:
+        lang, prob = max(ranked, key=lambda item: item[1])
+        threshold = _MODEL_THRESHOLD_MAIN if lang in ("es", "en", "fr") else _MODEL_THRESHOLD_EXTRA
+        if prob / total >= threshold:
+            return lang
+    # Paso 3: el modelo no esta seguro -> detector de patrones anterior (o None)
+    return _detect_language_regex(text, supported_languages)
+
+
+def detect_language_from_text(
+    text: str,
+    supported_languages: set = {"es", "en", "fr", "de", "it"},
+) -> Optional[str]:
+    """
+    Detect language from the actual text content of a query (PRIMARY signal: lo que la clienta escribe, no el
+    idioma de su navegador). Devuelve el codigo del idioma, o None si no se puede decidir con seguridad.
+
+    R-48 (13/12/2026): con LANG_DETECT_MODEL_ENABLED=true decide B' (marcas exclusivas + modelo py3langid); si no,
+    el detector de patrones anterior (_detect_language_regex), sin cambios.
+
+    Examples (con el interruptor encendido):
+        >>> detect_language_from_text("le sac seau en cuir, retrait en point relais possible ?")
+        'fr'      # antes: 'es' ("le" contaba como espanol)
+        >>> detect_language_from_text("aceptan Paypal?")
+        'es'      # el modelo no esta seguro; decide el detector de patrones ("aceptan")
+        >>> detect_language_from_text("hola")
+        None      # un saludo solo: decide el navegador
+    """
+    if not text or len(text.strip()) < 3:
+        return None
+    if not language_model_enabled():
+        return _detect_language_regex(text, supported_languages)
+    try:
+        return _detect_language_model(text, set(supported_languages or ()))
+    except Exception as error:  # noqa: BLE001 -- nunca rompe la peticion
+        _lang_logger.warning("lang_detect_model_error error=%s", type(error).__name__)
+        return _detect_language_regex(text, supported_languages)
 
 
 def detect_language_from_request(
