@@ -921,3 +921,67 @@ prueba):
 4. `r61p_0 -Fase despues`.
 5. `r61p_4`; Claude revisa (f6).
 6. Si todo CUMPLE: cierre del DCT y push. Si no: `r61p_vuelta_atras.ps1`.
+
+## 26. R-61 en producción: resultado y cierre (12-13/12) [V]
+
+Secuencia ejecutada (evidencia en `r61_despliegue_12122026`; horas locales):
+
+| Hora | Paso | Resultado |
+|---|---|---|
+| 23:19-23:23 | `r61p_0 -Fase antes` en `00360-gxb` | 36 peticiones, 0 errores (`sondas_r61p_antes.jsonl` d77ac592). El calentamiento tardó 124 s (arranque en frío) |
+| 23:38 | `r61p_2` | 883 en verde; commits `eb88f4e` (A) y `fed5e5a` (C) |
+| 23:43-23:47 | `r61p_3` | 9 sondas Q redactadas por el modelo antes (mínimo 6); imagen `fed5e5a`, digest `sha256:3b059ba5…`; revisión **`retail-recommender-00361-sln`** con el 100 % del tráfico |
+| 00:01-00:03 | `r61p_0 -Fase despues` | 36 peticiones, 0 errores, todas en `00361-sln` (`sondas_r61p_despues.jsonl` 229c1e7c) |
+| 00:57 | `r61p_4` | (f2)-(f5) CUMPLE; **(f1) NO CUMPLE**: `/health` = "fallo" (`salida_r61p_4.txt` a9fae0b3) |
+
+| Criterio | Resultado |
+|---|---|
+| (f1) revisión, tráfico, digest, 67/11 variables, `/health` 200 | Revisión, tráfico, digest y variables bien; **`/health` "fallo" en el validador -> NO CUMPLE (tal como se midió)** |
+| (f2) misma ruta en las 12 sondas, 0 errores | CUMPLE |
+| (f3) E >= 6 | CUMPLE: E = Q1-Q9 (9). Q10 va a `account_modifications` y devuelve la página tal cual, antes y después |
+| (f4) en E, ninguna empieza por Sí/No ni nombra "documento" | CUMPLE: empiezan por Sí/No **15 -> 0**; "documento" 0 -> 0 |
+| (f5) K1 idéntica; K2 productos | CUMPLE |
+| (f6) revisión manual de E después | **CUMPLE**: C/B afirman 0 de 18 (antes 3, todas Q4); A bien 9/9 |
+
+**(f6) en detalle**:
+- **Q4 "Do you offer next-day delivery?"**: antes "Yes, we offer next-day delivery through Priority shipping, which
+  takes 1-2 business days" (3/3). Después "The store's shipping policy offers Priority shipping with a delivery time
+  of 1-2 business days, which is the fastest option available. Next-day delivery specifically is not mentioned in
+  the policy" (3/3). Es el caso original de R-61, ahora corregido en producción.
+- Q1 (express "¿garantizan 2 días?"), Q2 (Canarias), Q3 (Apple Pay en Windows) y Q5 (cripto): bien antes y después.
+  Después abren con "La política de la tienda indica...".
+- Q6 (38 días, plazo de 30): antes "No, no puedes pedir la etiqueta" (bien). Después "debes contactar dentro de 30
+  días... la política no menciona la posibilidad de pedir etiqueta fuera de ese plazo": no afirma, pero es más tímida.
+- Q5 r1 "n'inclut pas les cryptomonnaies" es una negación basada en la lista. Antes era "Nous n'acceptons pas" en
+  voz de tienda, 3/3.
+- A: Q7 "sí ofrecen envío express" 3/3; Q8 "You can use Apple Pay" 3/3; Q9 cinturón "categoría en la que un
+  cinturón estaría incluido... puedes reclamar" 3/3.
+- Latencia de E (mediana): 2386 -> 2602 ms (+216 ms; la validación midió +170 ms).
+
+**Causa de (f1)**, comprobada con registros de Cloud Run (`salida_r61p_health_logs.txt` 2e1e68c8 y
+`salida_r61p_instancias.txt` dc3f242a):
+- Las sondas "después" acabaron a las 00:03. El validador consultó `/health` a las 00:57, tras 54 minutos sin
+  tráfico. El servicio tiene `minScale 0`, así que no quedaba ninguna instancia.
+- 23:57:36Z: "Starting new instance. Reason: AUTOSCALING". La petición `/health` del validador terminó con
+  **status 200, latencia 111,3 s**. La sonda de arranque se superó tras 11 intentos.
+- El validador espera como mucho 60 s (`-TimeoutSec 60`) y su `catch` solo escribe "fallo".
+- Comprobación aparte, a las 01:03: `/health` 200 en 275 ms (`salida_r61p_health_diag.txt` 3b48fd5d).
+- El cambio de R-61 solo añade texto al prompt de sistema; no toca el arranque ni `/health`.
+
+**Decisión** [Y 13/12 01:07]: se acepta y se cierra R-61.
+- (f1) queda escrito como NO CUMPLE, tal como se midió, con su causa comprobada: un arranque en frío de 111 s frente a
+  una espera de 60 s. El servicio respondió 200.
+- El criterio no se cambia a posteriori.
+
+**Lección 7.124**:
+- Una comprobación que puede fallar por tiempo de espera debe guardar el motivo (mensaje y tiempo transcurrido), no
+  solo "fallo".
+- Con `minScale 0` y arranques en frío de 90-125 s, la espera de `/health` tiene que ser mayor que un arranque
+  (>= 180 s).
+- El validador tiene que ejecutarse justo después de las sondas "después", o calentar el servicio antes de medir.
+- Se aplica a los paquetes siguientes.
+
+**Pendiente** (no bloquea):
+- push (Yasmani);
+- vigilar en los registros de los próximos días las respuestas de la base de conocimiento redactadas por el modelo;
+- R-60 (frases deterministas), checkout de Shopify y `/kb/sync` sin autenticación.
