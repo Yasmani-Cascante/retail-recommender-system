@@ -137,3 +137,15 @@ RECS_VISUAL_FILTER_IN_SEARCH: "1"
 KB_ENABLE_FALLBACK: "false"
 # R-13b (22/11/2026): KB_SYNC_LANGUAGES retirada. La sincronizacion de la base de conocimiento usa los
 # idiomas PUBLICADOS en Shopify; el codigo ya no lee esta variable. Ver DCT_Frescura_Contenido_KB_20112026.md.
+# R-63 (13/12/2026), cuatro cambios en un despliegue, cada uno con su interruptor (vuelta atras sin reconstruir:
+# cambiar SOLO su valor y desplegar la configuracion). DCT_Lo_Que_La_Politica_No_Dice_11122026.md, seccion 30.
+# (a) Notas de politica (R-59, R-57): "la politica no indica recogida en tienda ni en puntos de recogida" y "la
+#     politica no menciona cambios de talla o de producto", escritas por CODIGO con la ficha, en el parrafo de
+#     productos (R-41) y delante de la pagina de ayuda que sale tal cual. Apagadas si la variable falta.
+POLICY_NOTE_PICKUP_ENABLED: "true"
+POLICY_NOTE_EXCHANGES_ENABLED: "true"
+# (b) POST /api/v1/kb/sync exige la cabecera X-API-Key (403 sin clave). Protegido si la variable falta.
+KB_SYNC_REQUIRE_API_KEY: "true"
+# (c) R-25: si OpenRouter devuelve `content` vacio es un fallo (pasa al respaldo); el razonamiento interno del modelo
+#     nunca sale como respuesta. "true" = comportamiento anterior.
+LLM_REASONING_AS_CONTENT: "false"
