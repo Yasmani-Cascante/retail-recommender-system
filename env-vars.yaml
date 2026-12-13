@@ -149,3 +149,15 @@ KB_SYNC_REQUIRE_API_KEY: "true"
 # (c) R-25: si OpenRouter devuelve `content` vacio es un fallo (pasa al respaldo); el razonamiento interno del modelo
 #     nunca sale como respuesta. "true" = comportamiento anterior.
 LLM_REASONING_AS_CONTENT: "false"
+# R-48 / R-48b / R-48c (13/12/2026), deteccion de idioma. DCT_Deteccion_Idioma_13122026.md, secciones 9-12.
+# Cada capa con su interruptor (vuelta atras sin reconstruir: cambiar SOLO su valor y desplegar la configuracion).
+# R-48: B' = marcas exclusivas + modelo py3langid (copiado en src/api/utils/_vendor) + detector anterior.
+LANG_DETECT_MODEL_ENABLED: "true"
+# R-48b: si el texto no dice su idioma, el del ultimo mensaje anterior de la conversacion que si lo dice.
+LANG_DETECT_HISTORY_ENABLED: "true"
+# R-48c [Y 13/12, 23:04]: un mensaje corto (1-4 palabras) sin marca toma el idioma de la conversacion aunque su texto
+# diga otro ("dispo en M ?" en una conversacion francesa -> fr). Coste conocido: un cambio de idioma con mensaje corto
+# y sin marca se responde en el idioma anterior. Los eventos lang_decision miden ambos casos en el trafico real.
+LANG_DETECT_HISTORY_SHORT_ENABLED: "true"
+# Evento lang_decision: una linea por mensaje con lo que dijo cada senal de idioma (sin el texto). Solo observacion.
+LANG_DECISION_LOG_ENABLED: "true"
