@@ -804,12 +804,26 @@ async def process_conversation(
         # Jerarquia resultante: TEXTO > CONVERSACION > BODY > HEADER > DEFAULT.
         # Interruptor LANG_DETECT_HISTORY_ENABLED (apagado si falta: comportamiento identico al anterior).
         # language_from_conversation_turns nunca lanza; si algo falla devuelve None y no cambia nada.
-        if _text_lang is None and conversation_session is not None:
+        #
+        # R-48c (13/12/2026): ademas, un mensaje CORTO (1-4 palabras) y SIN marca exclusiva ("dispo en M ?",
+        # "stock ?") toma el idioma de la conversacion aunque su texto haya decidido otro: con tan pocas palabras el
+        # texto se equivoca a menudo ("dispo en M ?" -> es con 0,90). Interruptor propio
+        # LANG_DETECT_HISTORY_SHORT_ENABLED (ademas del de la memoria). Jerarquia con los dos encendidos:
+        # TEXTO con marca o de 5+ palabras > CONVERSACION > TEXTO corto sin marca > BODY > HEADER > DEFAULT.
+        if conversation_session is not None:
             from src.api.utils.language_detection import (
                 language_history_enabled as _lang_history_enabled,
+                language_history_short_enabled as _lang_history_short_enabled,
                 language_from_conversation_turns as _lang_from_turns,
+                is_short_unmarked_message as _is_short_unmarked,
             )
-            if _lang_history_enabled():
+            if _text_lang is None:
+                _history_rule = "no_text_language"            # R-48b
+            elif _lang_history_short_enabled() and _is_short_unmarked(conversation.query):
+                _history_rule = "short_unmarked"              # R-48c
+            else:
+                _history_rule = None                          # el texto decide: no se mira la conversacion
+            if _history_rule is not None and _lang_history_enabled():
                 _history_lang = _lang_from_turns(
                     getattr(conversation_session, "turns", None) or [],
                     supported_languages=_CH_SUPPORTED,
@@ -817,15 +831,20 @@ async def process_conversation(
                 if _history_lang is not None:
                     # Evento de log para medir en produccion cuantas veces decide la memoria y si cambia el idioma.
                     # OJO: este logger es structlog (no acepta argumentos %s posicionales): evento + campos con nombre.
-                    # En Cloud Logging queda como jsonPayload.event="lang_from_history" con lang/replaced/replaced_method.
+                    # En Cloud Logging queda como jsonPayload.event="lang_from_history" con
+                    # lang/replaced/replaced_method/rule (rule: no_text_language = R-48b, short_unmarked = R-48c).
                     logger.info(
                         "lang_from_history",
                         lang=_history_lang,
                         replaced=detected_language,
                         replaced_method=detection_method,
+                        rule=_history_rule,
                     )
                     detected_language = _history_lang
-                    detection_method = "conversation_history"
+                    detection_method = (
+                        "conversation_history" if _history_rule == "no_text_language"
+                        else "conversation_history_short"
+                    )
               
         # Obtener componentes necesarios con manejo robusto
         # mcp_client = None

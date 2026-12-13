@@ -404,6 +404,55 @@ def language_from_conversation_turns(
         return None
 
 
+# ═══════════════════════════════════════════════════════════════
+# R-48c (13/12/2026): MENSAJE CORTO SIN MARCA -> IDIOMA DE LA CONVERSACION
+# ═══════════════════════════════════════════════════════════════
+# Problema medido (validacion R-48b, ronda 2, 270 conversaciones): con la memoria encendida quedaban 10 errores
+# (9 en frances), IGUALES con el navegador bien o mal: los decidia el TEXTO del mensaje corto, y mal, asi que la
+# memoria (que solo entra si el texto no decide) no llegaba a actuar:
+#   - el modelo, "seguro" y equivocado: "dispo en M ?" -> es (0,90), "Code promo cumulable ?" -> es (0,62),
+#     "tee-shirt blanc S" -> en (0,68);
+#   - el detector anterior (paso 3), con una sola palabra: "stock ?", "robe midi", "Disponible en S ?" -> es.
+# Regla [Y 13/12]: en mitad de una conversacion, un mensaje de 1 a _SHORT_MAX_WORDS palabras SIN marca exclusiva
+# (¿ ¡ ñ, inversion francesa, j'/qu'/n'...) toma el idioma de la conversacion ANTES que el que diga su texto.
+# Las 54 conversaciones con cambio de idioma de la ronda 2 cambian con frases de 6 o mas palabras.
+# Coste conocido: quien cambia de idioma con un mensaje corto y sin marca ("aceptan Paypal?" tras mensajes en
+# ingles) recibe la respuesta en el idioma de la conversacion; se mide como informativo en la ronda 3.
+# Sin mensajes anteriores (primer mensaje) no cambia nada: decide el texto, como antes.
+# Interruptor propio LANG_DETECT_HISTORY_SHORT_ENABLED (apagado si falta); solo actua si la memoria
+# (LANG_DETECT_HISTORY_ENABLED) tambien esta encendida.
+
+_SHORT_MAX_WORDS = 4
+_WORD_RE = re.compile(r"[^\W_]+")          # palabras = tramos de letras o cifras ("dispo en M ?" -> 3)
+
+
+def language_history_short_enabled() -> bool:
+    """LANG_DETECT_HISTORY_SHORT_ENABLED == "true" (apagado si falta)."""
+    return _os.environ.get("LANG_DETECT_HISTORY_SHORT_ENABLED", "false").strip().lower() == "true"
+
+
+def is_short_unmarked_message(text) -> bool:
+    """
+    True si el mensaje tiene de 1 a _SHORT_MAX_WORDS palabras y NINGUNA marca exclusiva de idioma.
+
+        >>> is_short_unmarked_message("dispo en M ?")
+        True
+        >>> is_short_unmarked_message("¿tienen en M?")     # marca espanola: decide el texto
+        False
+        >>> is_short_unmarked_message("Je cherche des baskets blanches en cuir")
+        False
+    """
+    try:
+        if not isinstance(text, str):
+            return False
+        words = _WORD_RE.findall(text)
+        if not words or len(words) > _SHORT_MAX_WORDS:
+            return False
+        return not (_ES_EXCLUSIVE.search(text) or _FR_EXCLUSIVE.search(text))
+    except Exception:  # noqa: BLE001 -- nunca rompe la peticion
+        return False
+
+
 def detect_language_from_request(
     request: Request,
     supported_languages: set = {"es", "en", "fr", "de", "it"},

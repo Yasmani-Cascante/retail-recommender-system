@@ -201,7 +201,8 @@ class TestRouterMemory:
         with structlog.testing.capture_logs() as events:
             assert router_call("baskets blanches 41", "es", [FR_LONG]) == "fr"
         assert {"event": "lang_from_history", "lang": "fr", "replaced": "es",
-                "replaced_method": "explicit_request_body", "log_level": "info"} in events
+                "replaced_method": "explicit_request_body", "rule": "no_text_language",
+                "log_level": "info"} in events          # rule: anadido en R-48c
 
     def test_no_history_event_when_memory_not_used(self, router_call, model_on, history_on):
         import structlog
