@@ -1123,3 +1123,60 @@ docker y un servidor que responde con el código real base/nuevo):
 
 **Orden**: r60p_0 antes -> r60p_2 -> r60p_3 -> r60p_0 después y **enseguida** r60p_4 (servicio caliente). Push
 solo tras la validación en producción (lo hace Yasmani).
+
+## 29. R-60 en producción: resultado y cierre (13/12 02:50-03:40) [V]
+
+**Ejecución** (Yasmani, salida completa en `r60_despliegue_13122026`):
+- Sondas «antes» en 00361-sln: 30 peticiones, 0 errores (calentamiento 114 s: arranque en frío).
+- r60p_2: HEAD `032f8e6`, 6 ficheros verificados por sha256, **985 pruebas en verde**, commits `9e244d4` (código) y
+  `fb0bfab` (DCT 27-28).
+- r60p_3: guardias bien; línea base: productos U1-U3, página U4-U5 (U6 «if I buy today, does it arrive tomorrow?»
+  fue a productos 3/3, así que queda fuera de U, como dice la regla g3). Imagen `fb0bfab`, digest
+  `sha256:bdbaef5d…591d1`, revisión **retail-recommender-00362-z9c** con el 100 % del tráfico.
+- Sondas «después» 26 min después del despliegue: el servicio había escalado a cero y Yasmani lo calentó antes
+  (calentamiento 3,6 s). 30 peticiones, 0 errores, todas en 00362-z9c.
+- Evidencia: `sondas_r60p_antes.jsonl` bdc04be3, `sondas_r60p_despues.jsonl` 657f46c8,
+  `servicio_despues_r60p.json` d15d8879, `digest_r60p.txt` bfa24b4f.
+
+**Resultado** (criterios de la sección 28, sin cambiar):
+
+| Criterio | Resultado | Detalle |
+|---|---|---|
+| (g1) servicio | CUMPLE | 00362-z9c, 100 %, digest igual, 67 variables (11 secretas), /health 200 al primer intento (237 ms) |
+| (g2) rutas | **NO CUMPLE** | 9 de 10 sondas con la misma ruta 3/3; U4 ronda 2 fue a productos |
+| (g3) conjunto U | CUMPLE | U1-U5 (5, mínimo 4; los dos caminos) |
+| (g4) la frase en U | **NO CUMPLE** | U1, U2, U3 y U5 bien (12 de 12 respuestas); U4: rondas 1 y 3 bien, ronda 2 no es «frase + página» |
+| (g5) controles | CUMPLE | K1 con la frase de fechas, K2 igual byte a byte, K3 sin frase, K4 sin frase |
+| (g6) revisión manual | CUMPLE | ver abajo |
+
+**Causa del único fallo (U4 ronda 2)** [V]:
+- «si pido hoy, ¿me llega mañana?» tiene una intención dudosa (confianza 0,60). Decide el enrutador con modelo
+  (R-32 M4): en las rondas 1 y 3 eligió la ayuda (`policy_shipping`); en la ronda 2, productos. Antes (3/3) y en el
+  diagnóstico 2 (2/2) había elegido siempre la ayuda: es variación del modelo, que ya existía.
+- R-60 no toca el enrutado: las funciones nuevas solo se llaman en `finish_policy_answer` (párrafo R-41, ruta de
+  productos) y en la rama «página tal cual» del handler, las dos **después** de elegir ruta (comprobado en el
+  código).
+- En esa ronda la respuesta también fue correcta: párrafo R-41 con «Plazos de entrega: … La política no indica
+  entregas en 24 horas, el mismo día ni al día siguiente: el envío más rápido es el prioritario, de 1-2 días
+  hábiles.» y `urgency_note` true. La clienta recibió la frase en las 3 rondas.
+
+**Revisión manual (g6)** de las 30 respuestas «después»:
+- U1-U3 (y U6): la frase aprobada del idioma, una sola vez, después de los plazos y sin la frase de fechas.
+- U4 (rondas 1 y 3) y U5: la frase arriba, una línea en blanco y la página entera debajo.
+- K1 «tacones negros para el viernes»: la frase de fechas, como antes. K2: la página sin cambios. K3: el modelo dice
+  que la política no menciona la entrega al día siguiente (ronda 2: «not explicitly guaranteed»). K4: sin frase.
+- Ninguna respuesta afirma algo que la página no diga.
+- Latencia de U (mediana): 2319 ms antes, 2363 ms después (la frase no añade llamadas).
+
+**Decisión [Y 13/12 03:51]**: **aceptar y cerrar**. g2/g4 NO CUMPLE queda escrito con su causa (enrutador R-32,
+fuera de R-60). La revisión 00362-z9c se queda. Push tras el commit de esta sección (lo hace Yasmani).
+
+**Qué queda de R-60** (backlog): recogida en tienda (P1, P3, P6), destinos que la página no lista (D1-D4, D6),
+cambios ya recibidos (C2, C3), y H5 «mismo día» por el camino del modelo (conclusión final categórica).
+
+**Lección 7.125**: con un enrutador con modelo, una pregunta de intención dudosa puede cambiar de ruta entre rondas
+aunque el cambio no toque el enrutado. La próxima vez:
+- elegir sondas con ruta estable en la línea base;
+- o fijar de antemano un criterio aparte para los cambios de ruta, cuando el cambio no toca el enrutado: anotarlos
+  y comprobar que la respuesta por la otra ruta también es correcta.
+Nunca cambiar el criterio después de ver el resultado.
