@@ -267,3 +267,86 @@ def has_urgency_reference(query: str) -> bool:
     """
     text = _normalize(query or "")
     return any(p.search(text) for p in _URGENCY_COMPILED)
+
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# R-63 (a) "notas de politica", 13/12/2026: recogida en tienda (R-59) y cambios (R-57)
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Mismo molde que la urgencia de R-60: un detector por nota (aqui), un campo null en la ficha ("la pagina no lo
+# dice") y una plantilla es/en/fr (policy_facts). Las notas salen en los dos caminos sin modelo: el parrafo R-41 de
+# productos y la pagina de ayuda tal cual.
+# Interruptor por nota [Y 13/12: juntar con interruptores, sondas y criterios por cambio]. Apagado si la variable
+# falta: la vuelta atras de una nota es POLICY_NOTE_<NOMBRE>_ENABLED: "false" y desplegar solo la configuracion.
+# La urgencia de R-60 no tiene interruptor (ya validada en produccion, 00362-z9c) y no cambia.
+
+def policy_note_enabled(name: str) -> bool:
+    """POLICY_NOTE_<NAME>_ENABLED == "true" (false si falta). name: "PICKUP" | "EXCHANGES"."""
+    return os.environ.get(f"POLICY_NOTE_{name.upper()}_ENABLED", "false").strip().lower() == "true"
+
+
+# Recogida en tienda o en un punto de recogida (texto normalizado: minusculas, sin tildes, signos como espacios).
+# Cuenta: "¿puedo recogerlas en tienda?", "recogida en tienda", "retiro en sucursal", "punto de recogida",
+#         "click and collect", "pick up in store", "store pickup", "pickup points", "parcel lockers",
+#         "retrait en magasin", "retirer une commande en magasin", "retrait en point relais", "point relais".
+# No cuenta: "pick up a dress for the party" (escoger), "recoger el pelo", "la tienda tiene...", y cualquier
+#            pregunta de DEVOLUCION ("¿puedo devolverlo en tienda?", "retour en point relais"): eso lo cubre la
+#            frase de devoluciones en tienda de R-41 (no_in_store), que es otra cosa.
+_PICKUP_PLACES = r"(tienda|tiendas|local|sucursal|punto|puntos|magasin|boutique|store|shop|point|points|location)"
+_PICKUP_PATTERNS = [
+    # es: verbo de recoger/retirar/buscar + hasta 4 palabras + "en (la|una|el|un)? <lugar>"
+    r"\b(recog\w*|recoj\w*|retir\w*|retiro|buscarl\w*)\b(\s+\w+){0,4}?\s+en\s+((la|una|el|un|alguna|algun)\s+)?"
+    + _PICKUP_PLACES + r"\b",
+    r"\b(recogida|retiro)\s+en\s+((la|una)\s+)?(tienda|sucursal|local|punto)\b",
+    r"\bpuntos?\s+de\s+(recogida|retiro)\b",
+    # en
+    r"\bclick\s+(and\s+|n\s+|y\s+|et\s+)?collect\b",
+    r"\b(pick\s?up|pickup|collect)\b(\s+\w+){0,4}?\s+(in|at|from)\s+((the|a|your|one|any)\s+)?" + _PICKUP_PLACES + r"\b",
+    # "pick it up in store", "pick my order up at the shop" (verbo partido por 1-3 palabras)
+    r"\bpick\s+(\w+\s+){1,3}up\s+(in|at|from)\s+((the|a|your|one|any)\s+)?" + _PICKUP_PLACES + r"\b",
+    r"\b(in\s+store|store|curbside)\s+(pick\s?up|pickup|collection)\b",
+    r"\b(pick\s?up|pickup|collection)\s+(points?|locations?|lockers?)\b",
+    r"\bparcel\s+lockers?\b",
+    # fr
+    r"\b(retrait|retir\w*)\b(\s+\w+){0,4}?\s+(en|au|dans)\s+((un|le|une|la)\s+)?(magasin|boutique|point)\b",
+    r"\bpoints?\s+(relais|retrait)\b",
+]
+_PICKUP_COMPILED: List[re.Pattern] = [re.compile(p) for p in _PICKUP_PATTERNS]
+# Palabras de devolucion: con ellas la pregunta es de devolver (en tienda), no de recoger
+_RETURN_WORDS = re.compile(r"\b(devol\w*|devuelv\w*|return\w*|retour\w*|retourn\w*|renvo\w*|rembours\w*|"
+                           r"reembols\w*|refund\w*|send (it|them) back)\b")
+
+
+def has_pickup_reference(query: str) -> bool:
+    """
+    ¿Pregunta la clienta por recoger el pedido en tienda o en un punto de recogida? Funcion pura.
+
+    >>> has_pickup_reference("quiero esas sandalias de cuero, ¿puedo recogerlas en tienda?")
+    True
+    >>> has_pickup_reference("le sac seau en cuir, retrait en point relais possible ?")
+    True
+    >>> has_pickup_reference("¿puedo devolverlo en tienda?")
+    False
+    >>> has_pickup_reference("help me pick up a dress for the party")
+    False
+    """
+    text = _normalize(query or "")
+    if _RETURN_WORDS.search(text):
+        return False
+    return any(p.search(text) for p in _PICKUP_COMPILED)
+
+
+# Cambios de talla o de producto: el MISMO patron que usa el parrafo R-41 desde el 05/12 (policy_facts._ASKS
+# ["exchanges"]); la prueba unitaria comprueba que son iguales, para que los dos caminos digan lo mismo.
+_EXCHANGE_PATTERN = re.compile(r"\b(cambi\w*|exchang\w*|echang\w*|swap\w*)\b")
+
+
+def has_exchange_reference(query: str) -> bool:
+    """
+    ¿Habla la pregunta de cambiar (talla, color, producto)? Funcion pura.
+
+    >>> has_exchange_reference("me llegó el jersey y me queda grande, ¿lo puedo cambiar por una M?")
+    True
+    >>> has_exchange_reference("¿cuántos días tengo para devolverlo?")
+    False
+    """
+    return bool(_EXCHANGE_PATTERN.search(_normalize(query or "")))

@@ -21,9 +21,11 @@ from typing import Dict, List, Optional, Tuple
 
 # Orden fijo: primero la pagina de envios, despues la de devoluciones (como policy_condition._TOPIC_ORDER)
 TOPIC_PAGE = {"shipping_cost": "policy_shipping", "delivery_time": "policy_shipping",
-              "shipping_destination": "policy_shipping", "returns": "policy_return"}
+              "shipping_destination": "policy_shipping", "returns": "policy_return",
+              "pickup": "policy_shipping"}
 PAGE_ORDER = ("policy_shipping", "policy_return")
-SHIPPING_TOPIC_ORDER = ("shipping_cost", "delivery_time", "shipping_destination")
+# R-63 (a): "pickup" no lo da el clasificador; lo anade el codigo con has_pickup_reference (combined_policy_answer)
+SHIPPING_TOPIC_ORDER = ("shipping_cost", "delivery_time", "shipping_destination", "pickup")
 
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -106,6 +108,8 @@ TEXTS = {
         "no_return_cost": "La política no indica si la devolución tiene costo.",
         "no_exchanges": "La política no menciona cambios de talla o de producto.",
         "no_in_store": "La política no menciona devoluciones en tienda ni en puntos de recogida.",
+        # R-63 (a) [Y 13/12]: recogida en tienda o en punto de recogida (R-59). Campo de la ficha: in_store_pickup.
+        "no_pickup": "La política no indica recogida en tienda ni en puntos de recogida.",
         "closing": "Más detalles en la página «{title}» de la tienda.",
         "closing_two": "Más detalles en las páginas «{t1}» y «{t2}» de la tienda.",
     },
@@ -129,6 +133,7 @@ TEXTS = {
         "no_return_cost": "The policy does not say whether returns have a cost.",
         "no_exchanges": "The policy does not mention size or product exchanges.",
         "no_in_store": "The policy does not mention returns in store or at drop-off points.",
+        "no_pickup": "The policy does not indicate in-store pickup or pickup points.",
         "closing": "More details on the store's \"{title}\" page.",
         "closing_two": "More details on the store's \"{t1}\" and \"{t2}\" pages.",
     },
@@ -152,6 +157,7 @@ TEXTS = {
         "no_return_cost": "La politique n'indique pas si le retour est payant.",
         "no_exchanges": "La politique ne mentionne pas d'échange de taille ou de produit.",
         "no_in_store": "La politique ne mentionne pas de retour en magasin ni en point relais.",
+        "no_pickup": "La politique n'indique pas de retrait en magasin ni en point relais.",
         "closing": "Plus de détails sur la page « {title} » de la boutique.",
         "closing_two": "Plus de détails sur les pages « {t1} » et « {t2} » de la boutique.",
     },
@@ -288,6 +294,11 @@ def _shipping_sentences(t: dict, f: dict, page_topics: List[str], has_date: bool
                      for z in f.get("zones", [])]
             if items:
                 s.append(t["zones"].format(items=_join(items, t["and"])))
+        elif topic == "pickup":
+            # R-63 (a): solo la nota "no indica recogida", y solo si la ficha lo permite (campo presente y null)
+            note = build_absent_note(t, f, "in_store_pickup", "no_pickup")
+            if note:
+                s.append(note)
     return s
 
 
@@ -373,3 +384,20 @@ def build_urgency_note(t: dict, f: dict) -> Optional[str]:
     if low < 1 or high < 2:
         return None              # "0 dias" o "1 dia": la pagina ya indica entrega al dia siguiente
     return t["urgency"].format(method=name, days=days)
+
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# 5. R-63 (a) notas de politica: "la politica no indica X" cuando la ficha dice que la pagina no lo dice
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def build_absent_note(t: dict, f: dict, field_name: str, template_key: str) -> Optional[str]:
+    """
+    Frase "la politica no indica/menciona X" si y solo si la ficha tiene el campo `field_name` PRESENTE y a null
+    (= alguien leyo la pagina y no lo dice; la prueba unitaria lo comprueba sobre el texto real). Campo ausente
+    (ficha de otra tienda sin revisar) o con valor (la pagina si lo dice): None. Sin plantilla: None.
+    """
+    if not t or template_key not in t or not f:
+        return None
+    if field_name not in f or f[field_name] is not None:
+        return None
+    return t[template_key]

@@ -710,6 +710,8 @@ async def get_mcp_conversation_recommendations(
 
                             # R-60: True solo si se antepuso la frase de urgencia a la pagina (rama "tal cual")
                             kb_urgency_note_applied = False
+                            # R-63 (a): nombres de las notas antepuestas a la pagina (rama "tal cual")
+                            kb_policy_notes_applied = []
 
                             if needs_contextualisation or intent_result.sub_intent == "product_sizing":
                                 logger.info(
@@ -764,17 +766,26 @@ async def get_mcp_conversation_recommendations(
                                 #    siguiente: el envío más rápido es el prioritario, de 1-2 días hábiles."
                                 # La pagina sigue debajo, sin cambios. Sin urgencia, sin ficha o con la
                                 # pagina cambiada, la respuesta es la de antes (la funcion devuelve "").
+                                #
+                                # R-63 (a) [Y 13/12/2026]: el mismo molde para mas notas ("notas de
+                                # politica"), cada una con su detector, su interruptor y su campo de la
+                                # ficha: recogida en tienda en la pagina de envios (R-59) y cambios de
+                                # talla o de producto en la pagina de devoluciones (R-57). Varias notas:
+                                # una detras de otra, en el orden de la tabla _PAGE_NOTES, y despues la
+                                # pagina entera.
                                 try:
-                                    from src.api.core.combined_policy_answer import kb_page_urgency_note
-                                    _urgency_note = kb_page_urgency_note(
+                                    from src.api.core.combined_policy_answer import kb_page_policy_notes
+                                    _policy_notes = kb_page_policy_notes(
                                         conversation_query, language, intent_result.sub_intent, kb_answer.answer
                                     )
-                                except Exception as _urgency_e:  # noqa: BLE001 -- nunca rompe la respuesta
-                                    logger.warning(f"⚠️ R-60 urgency note skipped: {type(_urgency_e).__name__}")
-                                    _urgency_note = ""
-                                if _urgency_note:
-                                    final_answer = f"{_urgency_note}\n\n{kb_answer.answer}"
-                                    kb_urgency_note_applied = True
+                                except Exception as _notes_e:  # noqa: BLE001 -- nunca rompe la respuesta
+                                    logger.warning(f"⚠️ R-60/R-63 policy notes skipped: {type(_notes_e).__name__}")
+                                    _policy_notes = []
+                                if _policy_notes:
+                                    _notes_text = " ".join(text for _name, text in _policy_notes)
+                                    final_answer = f"{_notes_text}\n\n{kb_answer.answer}"
+                                    kb_policy_notes_applied = [name for name, _text in _policy_notes]
+                                    kb_urgency_note_applied = "urgency" in kb_policy_notes_applied
 
                             return {
                                 "type": "informational",
@@ -814,6 +825,7 @@ async def get_mcp_conversation_recommendations(
                                     "kb_contextualised": contextualised,
                                     "kb_had_specific_entities": needs_contextualisation,
                                     "kb_urgency_note": kb_urgency_note_applied,  # R-60
+                                    "kb_policy_notes": kb_policy_notes_applied,  # R-63 (a)
                                     "sources": kb_answer.sources,
                                     "related_links": kb_answer.related_links,
                                     "processing_time_ms": (time.time() - start_time) * 1000,

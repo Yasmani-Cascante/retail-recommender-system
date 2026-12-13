@@ -66,8 +66,12 @@ from src.api.core.policy_condition import (
     detect_policy_conditions,
     has_date_reference,
     has_urgency_reference,
+    has_pickup_reference,
+    has_exchange_reference,
+    policy_note_enabled,
 )
-from src.api.core.policy_facts import TEXTS, build_policy_paragraph, build_urgency_note, content_sha256
+from src.api.core.policy_facts import (TEXTS, build_policy_paragraph, build_urgency_note, build_absent_note,
+                                       content_sha256)
 
 logger = logging.getLogger(__name__)
 
@@ -342,14 +346,20 @@ async def finish_policy_answer(task: Optional["asyncio.Task"], query: str, langu
             "topics": list(classification.topics), "origin": classification.origin,
             "classifier_ms": round(classification.elapsed_ms), "applied": False,
         }
-        if not classification.topics:
+        # R-63 (a) [Y 13/12]: la recogida en tienda (R-59) no es un tema del clasificador ("¿puedo recogerlas en
+        # tienda?" daba 0 temas y ningun parrafo). La anade el CODIGO con su detector, con su propio interruptor
+        # POLICY_NOTE_PICKUP_ENABLED. `topics` de los metadatos sigue siendo SOLO lo del clasificador.
+        pickup = policy_note_enabled("PICKUP") and has_pickup_reference(query)
+        metadata["pickup"] = pickup
+        topics = list(classification.topics) + (["pickup"] if pickup else [])
+        if not topics:
             return PolicyAnswer(paragraph="", metadata=metadata)
 
         # 2. Ficha, pagina actual y titulo de cada pagina implicada
         facts = load_policy_facts()
         pages: List[str] = []
-        for topic in classification.topics:
-            page = TOPIC_SUB_INTENT.get(topic)
+        for topic in topics:
+            page = TOPIC_SUB_INTENT.get(topic) or ("policy_shipping" if topic == "pickup" else None)
             if page and page not in pages:
                 pages.append(page)
         kb = kb_obj if kb_obj is not None else resolve_knowledge_base()
@@ -365,18 +375,30 @@ async def finish_policy_answer(task: Optional["asyncio.Task"], query: str, langu
         # R-60: con urgencia (24 h, mismo dia, dia siguiente, manana, hoy) la frase de urgencia sustituye a la de
         # fechas si la ficha lo permite; urgency_note dice si salio (para las sondas y los metadatos).
         urgency = has_urgency_reference(query)
-        result = build_policy_paragraph(list(classification.topics), lang, query, fichas, hashes, titles,
+        result = build_policy_paragraph(topics, lang, query, fichas, hashes, titles,
                                         has_date=has_date_reference(query), urgency=urgency)
         urgency_text = build_urgency_note(TEXTS.get(lang), fichas.get("policy_shipping")) if urgency else None
+        pickup_text = (build_absent_note(TEXTS.get(lang), fichas.get("policy_shipping"), "in_store_pickup",
+                                         "no_pickup") if pickup else None)
+        pickup_note = bool(pickup_text) and pickup_text in result.text
+        # R-63 (a): si la recogida era el UNICO tema y la nota no salio (ficha sin el campo, pagina cambiada), no
+        # se anade nada: un parrafo con solo "Mas detalles en la pagina..." no responde y antes no salia.
+        if pickup and not classification.topics and not pickup_note:
+            result.text = ""
+        # R-64 [Y 13/12]: aviso de ficha desactualizada (pagina cambiada en Shopify, ficha sin regenerar)
+        for page, reason in result.reasons.items():
+            if reason == "pagina_cambiada" and hashes.get(page) is not None:
+                report_stale_ficha(page, lang, "productos")
         metadata.update({
             "applied": bool(result.text), "pages": result.pages, "data_written": result.data_written,
             "reasons": result.reasons, "chars": len(result.text),
             "urgency": urgency,
             "urgency_note": bool(urgency_text) and urgency_text in result.text,
+            "pickup_note": pickup_note,
         })
         # Token fijo `policy_answer` para contar en Cloud Logging (como product_stock_answer de R-40)
         logger.info("policy_answer topics=%s origin=%s pages=%s data=%s reasons=%s chars=%d",
-                    ",".join(classification.topics), classification.origin, ",".join(result.pages),
+                    ",".join(topics), classification.origin, ",".join(result.pages),
                     ",".join(f"{p}:{int(v)}" for p, v in result.data_written.items()) or "-",
                     ",".join(f"{p}:{r}" for p, r in result.reasons.items()) or "-", len(result.text))
         return PolicyAnswer(paragraph=result.text, metadata=metadata)
@@ -385,34 +407,105 @@ async def finish_policy_answer(task: Optional["asyncio.Task"], query: str, langu
         return None
 
 
-def kb_page_urgency_note(query: str, language: Optional[str], page: Optional[str], page_text: Optional[str]) -> str:
-    """
-    R-60 [Y 13/12], ruta de la base de conocimiento: frase de urgencia para poner DELANTE de la pagina de envios
-    cuando esta sale tal cual ("si pido hoy, ¿me llega mañana?"). "" = nada que anadir. NUNCA lanza excepciones.
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# R-64 [Y 13/12/2026]: aviso de ficha desactualizada
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Si la pagina cambia en Shopify, el sha256 ya no coincide con el de la ficha: el codigo deja de escribir datos de
+# esa pagina (nunca dice algo viejo), pero en la ruta de productos el parrafo se queda en "Mas detalles en la
+# pagina...". Hasta R-64 nadie se enteraba. Ahora: un WARNING con token fijo `policy_ficha_stale` (pagina, idioma,
+# camino), UNA vez por instancia y pagina/idioma, para una alerta de Cloud Monitoring. Sin texto de la clienta.
+_STALE_REPORTED: set = set()
 
-    Garantias (las mismas que el parrafo R-41):
-      - solo la pagina de envios (policy_shipping) y los idiomas con plantillas (es, en, fr);
-      - solo si la pregunta pide urgencia (policy_condition.has_urgency_reference);
-      - guardia por hash: el texto que se va a mostrar es EXACTAMENTE la pagina con la que se hizo la ficha. Aqui no
-        hace falta otra llamada a la base de conocimiento: se compara el propio texto que llega.
-      - la frase la escribe build_urgency_note con la ficha (y None si la ficha no la permite).
+
+def report_stale_ficha(page: str, lang: str, path: str) -> None:
+    """Escribe policy_ficha_stale una vez por (pagina, idioma) en esta instancia. Nunca lanza excepciones."""
+    try:
+        key = (page, lang)
+        if key in _STALE_REPORTED:
+            return
+        _STALE_REPORTED.add(key)
+        logger.warning("policy_ficha_stale page=%s lang=%s path=%s", page, lang, path)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# R-60 + R-63 (a): notas de politica delante de la pagina de ayuda que sale TAL CUAL
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Tabla de notas por pagina, en el orden en que salen. Cada nota: (nombre, detector, interruptor o None, frase).
+# La frase la escribe policy_facts con la ficha; None = la ficha no la permite.
+#   urgency   (R-60): sin interruptor (validada en 00362-z9c)  -> "La politica no indica entregas en 24 horas..."
+#   pickup    (R-59): POLICY_NOTE_PICKUP_ENABLED                -> "La politica no indica recogida en tienda..."
+#   exchanges (R-57): POLICY_NOTE_EXCHANGES_ENABLED             -> "La politica no menciona cambios de talla o de
+#                     producto." (en productos ya sale desde R-41; aqui se anade a la pagina de devoluciones)
+_PAGE_NOTES = {
+    "policy_shipping": (
+        ("urgency", has_urgency_reference, None, lambda t, f: build_urgency_note(t, f)),
+        ("pickup", has_pickup_reference, "PICKUP",
+         lambda t, f: build_absent_note(t, f, "in_store_pickup", "no_pickup")),
+    ),
+    "policy_return": (
+        ("exchanges", has_exchange_reference, "EXCHANGES",
+         lambda t, f: build_absent_note(t, f, "exchanges", "no_exchanges")),
+    ),
+}
+
+
+def kb_page_policy_notes(query: str, language: Optional[str], page: Optional[str],
+                         page_text: Optional[str]) -> List[Tuple[str, str]]:
+    """
+    Notas [(nombre, frase), ...] para poner DELANTE de la pagina que sale tal cual. [] = nada. NUNCA lanza.
+
+    Garantias (las de R-60, para todas las notas):
+      - solo paginas con notas (envios, devoluciones) e idiomas con plantillas (es, en, fr);
+      - guardia por hash: el texto que se va a mostrar es EXACTAMENTE la pagina de la ficha (si no: ninguna nota,
+        y aviso R-64);
+      - cada nota: su detector, su interruptor (si tiene) y su frase escrita con la ficha.
     No usa el interruptor COMBINED_POLICY_ANSWERS_ENABLED: es otra ruta (la de ayuda, sin productos).
     """
     try:
         lang = (language or "").lower()
-        if page != "policy_shipping" or lang not in SUPPORTED_LANGUAGES or not page_text:
-            return ""
-        if not has_urgency_reference(query):
-            return ""
+        # sub_intent puede llegar como enum (str, Enum): su hash no es el del texto, asi que se usa .value
+        page = getattr(page, "value", page)
+        notes_for_page = _PAGE_NOTES.get(page or "")
+        if not notes_for_page or lang not in SUPPORTED_LANGUAGES or not page_text:
+            return []
+        wanted = [(name, build) for name, detector, switch, build in notes_for_page
+                  if (switch is None or policy_note_enabled(switch)) and detector(query)]
         ficha = load_policy_facts().get((page, lang))
-        if ficha is None or ficha.get("source_content_sha256") != content_sha256(page_text):
-            logger.info("kb_urgency_note applied=0 reason=%s lang=%s", "sin_ficha" if ficha is None else "pagina_cambiada", lang)
-            return ""
-        note = build_urgency_note(TEXTS.get(lang), ficha) or ""
-        # Token fijo `kb_urgency_note` para contar en Cloud Logging
-        logger.info("kb_urgency_note applied=%d reason=%s lang=%s", int(bool(note)), "ok" if note else "ficha", lang)
-        return note
+        stale = ficha is not None and ficha.get("source_content_sha256") != content_sha256(page_text)
+        if stale:
+            report_stale_ficha(page, lang, "pagina")
+        out: List[Tuple[str, str]] = []
+        for name, build in wanted:
+            if ficha is None or stale:
+                reason, note = ("sin_ficha" if ficha is None else "pagina_cambiada"), ""
+            else:
+                note = build(TEXTS.get(lang), ficha) or ""
+                reason = "ok" if note else "ficha"
+            # Tokens fijos para contar en Cloud Logging (sin el texto de la clienta). kb_urgency_note: el de R-60.
+            if name == "urgency":
+                logger.info("kb_urgency_note applied=%d reason=%s lang=%s", int(bool(note)), reason, lang)
+            logger.info("kb_policy_note name=%s page=%s applied=%d reason=%s lang=%s",
+                        name, page, int(bool(note)), reason, lang)
+            if note:
+                out.append((name, note))
+        return out
     except Exception as error:  # noqa: BLE001 -- nunca rompe la respuesta
+        logger.warning("policy_answer_error stage=kb_notes error=%s", type(error).__name__)
+        return []
+
+
+def kb_page_urgency_note(query: str, language: Optional[str], page: Optional[str], page_text: Optional[str]) -> str:
+    """
+    R-60 [Y 13/12]: solo la frase de urgencia de kb_page_policy_notes ("" = nada). Se conserva con el mismo
+    comportamiento que en 00362-z9c (las pruebas de R-60 la siguen usando). NUNCA lanza excepciones.
+    """
+    try:
+        if getattr(page, "value", page) != "policy_shipping" or not has_urgency_reference(query):
+            return ""
+        return dict(kb_page_policy_notes(query, language, page, page_text)).get("urgency", "")
+    except Exception as error:  # noqa: BLE001
         logger.warning("policy_answer_error stage=kb_urgency error=%s", type(error).__name__)
         return ""
 
