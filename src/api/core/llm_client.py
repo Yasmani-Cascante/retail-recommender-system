@@ -78,6 +78,25 @@ class UnifiedLLMClient:
         # el fallback (Haiku) en lugar de propagar None silenciosamente.
         content = msg.content
 
+        # R-63 (c) = R-25 [Y 13/12/2026]: el razonamiento interno NO es una respuesta para la clienta. Si
+        # `content` llega vacio, es un fallo: ValueError, y quien llama pasa a su respaldo (como ya hacia cuando
+        # todo llegaba vacio). Antes se enviaba msg.reasoning como si fuera la respuesta. En produccion todos los
+        # modelos de OpenRouter son de tipo standard (gpt-4.1-mini, gpt-4o-mini; LFM apagado), que responden en
+        # `content`; este cambio solo actua si algun dia llega un `content` vacio.
+        # Interruptor LLM_REASONING_AS_CONTENT: "true" = comportamiento anterior (vuelta atras sin reconstruir);
+        # si falta o es otra cosa: el razonamiento nunca sale como respuesta.
+        reasoning_as_content = os.environ.get("LLM_REASONING_AS_CONTENT", "false").strip().lower() == "true"
+
+        if not content and not reasoning_as_content:
+            has_reasoning = bool(getattr(msg, 'reasoning', None)
+                                 or (getattr(msg, 'model_extra', None) or {}).get('reasoning_content'))
+            # Token fijo `llm_empty_content` para contar en Cloud Logging (sin el texto)
+            log.warning(f'llm_empty_content model={self.model} has_reasoning={int(has_reasoning)}')
+            raise ValueError(
+                f'OpenRouter returned empty content for model={self.model} '
+                f'(reasoning is never used as the answer, R-25).'
+            )
+
         if not content:
             # Intento 1: atributo reasoning directo (modelos thinking en OpenRouter)
             content = getattr(msg, 'reasoning', None)
