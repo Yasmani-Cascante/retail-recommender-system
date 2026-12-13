@@ -1180,3 +1180,127 @@ aunque el cambio no toque el enrutado. La próxima vez:
 - o fijar de antemano un criterio aparte para los cambios de ruta, cuando el cambio no toca el enrutado: anotarlos
   y comprobar que la respuesta por la otra ruta también es correcta.
 Nunca cambiar el criterio después de ver el resultado.
+
+## 30. R-63: notas de política y cambios de operación - diseño, laboratorio, paquete y criterios (13/12, fijados antes de medir) [V]
+
+**Decisiones [Y 13/12]**:
+- 04:29: juntar varios cambios en un despliegue, cada uno con su interruptor, sus sondas, su criterio y su commit.
+- 04:29: para R-57, que el chat diga «la política no menciona cambios de talla o de producto» (no se añade contenido
+  en Shopify por ahora).
+- 04:29: R-39 (arranque en frío) para después.
+- 04:42: el carril 2 entra completo, y R-64 entra con una detección mínima.
+
+**Los cinco cambios**:
+
+| Cambio | Qué hace | Interruptor (vuelta atrás sin reconstruir) | Commit |
+|---|---|---|---|
+| (a) notas de política | «La política no indica recogida en tienda ni en puntos de recogida.» (R-59) y «La política no menciona cambios de talla o de producto.» (R-57), escritas por código con la ficha, en el párrafo R-41 y delante de la página tal cual | `POLICY_NOTE_PICKUP_ENABLED`, `POLICY_NOTE_EXCHANGES_ENABLED` (apagadas si faltan) | A1 |
+| (b) `/kb/sync` con clave | `POST /api/v1/kb/sync` exige `X-API-Key` (403 sin clave o con una clave equivocada) | `KB_SYNC_REQUIRE_API_KEY` (protegido si falta) | A2 |
+| (c) R-25 | `content` vacío de OpenRouter = fallo (pasa al respaldo); el razonamiento nunca sale como respuesta; log `llm_empty_content` | `LLM_REASONING_AS_CONTENT` («true» = como antes) | A3 |
+| (d) R-28 | `--remove-secrets PERPLEXITY_API_KEY` en el despliegue; el secreto no se toca | (volver a añadirla con `--update-secrets`) | comando de r63p_3 |
+| (e) R-64 | aviso `policy_ficha_stale page= lang= path=`, una vez por instancia y página/idioma, cuando la página cambió en Shopify y la ficha no | sin interruptor (solo escribe logs) | A1 |
+
+Los 4 interruptores y las 94 pruebas van en el commit A4. El DCT va en el commit C.
+
+**Diseño de (a)**: la frase de urgencia de R-60 pasa a ser un molde. Cada nota tiene un detector
+(`policy_condition`), un campo `null` en la ficha y una plantilla es/en/fr (`policy_facts.build_absent_note`).
+`combined_policy_answer._PAGE_NOTES` es la tabla de notas por página:
+- `policy_shipping`: urgencia (R-60, sin interruptor) y recogida;
+- `policy_return`: cambios.
+
+`kb_page_policy_notes` devuelve las notas que tocan, con la guardia por sha256 de R-60. `kb_page_urgency_note` se
+conserva con el mismo comportamiento, y las 102 pruebas de R-60 siguen en verde. En productos, la recogida no es un
+tema del clasificador («¿puedo recogerlas en tienda?» daba 0 temas): la añade el código como tema `pickup` de la
+página de envíos. Si era el único tema y la nota no sale (ficha sin el campo, página cambiada), no se añade nada.
+
+**Comprobaciones [V]**:
+- Las 6 páginas no mencionan recogida, tienda ni cambios: el `null` de `in_store_pickup` (nuevo en las 3 fichas de
+  envíos) y el de `exchanges` (ya estaba) están justificados.
+- El patrón de cambios es el mismo que el de R-41 (una prueba lo compara).
+- Ningún trabajo de Cloud Scheduler llama a `/kb/sync`. Los dos del monolito usan ya `X-API-Key`. Las páginas se
+  actualizan por el sondeo interno.
+- En producción todos los modelos de OpenRouter son `gpt-4.1-mini` / `gpt-4o-mini` (LFM apagado). Todos los
+  llamadores de `complete()` capturan la excepción y pasan a su respaldo.
+- Nada de `src/` lee `PERPLEXITY_API_KEY`, salvo copias de seguridad que no se importan (`src/api/0_backups`; el
+  contenedor arranca `src.api.main_unified_redis:app`).
+- `kb_router.py` y `llm_client.py` tienen CRLF en el equipo: el paquete los lleva con CRLF, así que git solo ve las
+  líneas reales.
+
+**Laboratorio** (copia de HEAD `d47047e`, base igual byte a byte al repo):
+
+| Fichero | sha256 antes | sha256 nuevo | Commit |
+|---|---|---|---|
+| src/api/core/policy_condition.py | b5be56e4 | 82c78093 | A1 |
+| src/api/core/policy_facts.py | a6b2bc02 | a9b9068e | A1 |
+| src/api/core/combined_policy_answer.py | a4afabeb | 294f8aae | A1 |
+| src/api/core/mcp_conversation_handler.py | 0c76b6b7 | c6c912f2 | A1 |
+| src/api/core/policy_facts_data/ai-shoppings.json | 985d94de | 7f68eb8b | A1 |
+| src/api/routers/kb_router.py | 0d210b2b | e4d0992a | A2 |
+| src/api/core/llm_client.py | 294408c2 | 9c7eb63d | A3 |
+| env-vars.yaml | f2d290c4 | 2400f06f | A4 |
+| tests/unit/test_r63_policy_notes_and_ops.py | (nuevo) | 89c337fa | A4 |
+
+- `test_r63_policy_notes_and_ops.py`: **94 pruebas**, sobre los componentes reales (lección 7.123): el handler real
+  con las páginas reales, la app de FastAPI real (TestClient) y el cliente de OpenRouter real (SDK de OpenAI) contra
+  un servidor local con el formato de OpenRouter.
+- Sin cada cambio, sus pruebas fallan (comprobado): handler 8, kb_router 2, llm_client 2.
+- Lista de despliegue: **1079 en verde** (985 + 94).
+
+**Paquete** `r63_despliegue_13122026\pkg`, probado con PowerShell 7 y falsos de git, gcloud y docker, y un servidor
+que responde con el código real (base y nuevo):
+- `r63p_2`: copia todo, prueba (1079), 5 commits. Con una página que habla de recogida: 28 en rojo y restauración
+  completa (CRLF incluido), sin commits.
+- `r63p_3`: guardias de código (8 sha256) y línea base (h3; probada). Despliegue con `--env-vars-file` y
+  `--remove-secrets PERPLEXITY_API_KEY`.
+- `r63p_5_kbsync.ps1` (nuevo): sondas de `/kb/sync`.
+- `r63p_4`: `/health` hasta 180 s; logs de la revisión (informativo); no sobrescribe evidencia.
+- `r63p_vuelta_atras.ps1 -Cambio todo|recogida|cambios|kbsync|r25`.
+- La simulación encontró y arregló un fallo: en PowerShell, la línea de pantalla de una función acababa dentro del
+  JSON de `/kb/sync`.
+
+**Sondas** (`sondas_r63p.json`, regla fija; 14 x 3 rondas):
+
+| Sonda | Grupo | Idioma | Pregunta |
+|---|---|---|---|
+| N1 | productos-recogida | es | quiero esas sandalias de cuero, ¿puedo recogerlas en tienda? (P1) |
+| N2 | productos-recogida | fr | le sac seau en cuir, retrait en point relais possible ? (P3) |
+| N3 | productos-recogida | en | black sneakers, can I pick them up in store? (nueva) |
+| N4 | página-recogida | fr | on peut retirer une commande en magasin ? (P6) |
+| N5 | página-recogida | es | ¿se puede retirar el pedido en una sucursal? (nueva) |
+| N6 | página-cambios | es | me llegó el jersey y me queda grande, ¿lo puedo cambiar por una M? (C2) |
+| N7 | página-cambios | en | got my jeans yesterday, too tight, can I exchange them for a bigger size? (C3) |
+| N8 | página-cambios | fr | j'ai reçu le pull, il est trop grand, je peux l'échanger contre un M ? (nueva) |
+| K1 | control | fr | si je commande aujourd'hui, je suis livrée demain ? (urgencia, página) |
+| K2 | control | es | vestido negro, ¿me llega en 24h a Madrid? (urgencia, productos) |
+| K3 | control | es | cuanto cuesta el envio estandar a peninsula (página sin nota) |
+| K4 | control | en | do you have next day delivery? (camino del modelo) |
+| K5 | control | es | vestidos de fiesta (productos sin condición) |
+| K6 | control | es | busco una blusa de seda, ¿si no me queda puedo cambiarla por otra talla? (cambios en productos, R-41) |
+
+**Criterios de producción** (fijados ANTES de medir; ejecutar el paquete = aprobarlos):
+- (h1) servicio: revisión nueva con el 100 % del tráfico, digest = el construido, 70 variables (10 secretas), sin
+  `PERPLEXITY_API_KEY`, los 4 interruptores con su valor, `/health` 200 (hasta 180 s).
+- (h2) 0 errores en las sondas; todas las «después» en la revisión nueva.
+- (h3) conjunto N = sondas N con línea base por el camino esperado en 3/3. Mínimo 4, con al menos 1 de cada grupo.
+- (h4) notas en N: «antes» 0. «Después», en las rondas por el camino de la línea base (al menos 2 de 3); las rondas
+  por otra ruta se anotan aparte (lección 7.125):
+  - productos: la nota exactamente 1 vez y `pickup_note` true;
+  - página: nota + línea en blanco + la página de la línea base, byte a byte, y `kb_policy_notes` = [la nota].
+- (h5) controles: K1 igual que antes (urgencia + página, `["urgency"]`); K2 urgencia 1 vez y sin recogida; K3 igual
+  que antes y `[]`; K4 del modelo y sin notas; K5 sin notas; K6 la frase de cambios 1 vez. Un control sin línea
+  base estable no es medible; hacen falta 4 de 6 medibles, y todos bien.
+- (h6) `/kb/sync` «después»: sin clave 403, clave equivocada 403, clave buena 200. «Antes» sin clave: informativo.
+- (h7) revisión manual de Claude.
+- (c) y (e) no se pueden provocar en producción sin tocar Shopify o el modelo: quedan validadas con las pruebas
+  unitarias. Informativo: cuentas de `kb_policy_note`, `policy_ficha_stale` y `llm_empty_content` en los logs de la
+  revisión nueva.
+
+**Orden**:
+1. r63p_0 antes
+2. r63p_5 antes
+3. r63p_2
+4. r63p_3
+5. **sin esperar**: r63p_0 después, r63p_5 después y r63p_4.
+
+Push solo tras la validación (lo hace Yasmani). Después, aparte: deshabilitar la versión del secreto
+`perplexity-api-key` (R-28, no borrar).
