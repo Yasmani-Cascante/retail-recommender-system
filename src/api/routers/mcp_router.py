@@ -795,6 +795,37 @@ async def process_conversation(
             turn_number = 1
             state_persisted = False
             logger.warning("⚠️ Using fallback session generation - state persistence disabled")    
+
+        # R-48b (13/12/2026): MEMORIA DE IDIOMA DE LA CONVERSACION.
+        # Si el TEXTO de este mensaje no dice su idioma (_text_lang is None, p. ej. "baskets blanches 41"), antes de
+        # quedarnos con el idioma del cuerpo de la peticion / navegador (decidido arriba) se mira el ultimo mensaje
+        # ANTERIOR de la clienta en esta misma sesion que si lo dice. La sesion se carga justo encima (PASO 1), por
+        # eso este bloque va aqui y no junto a la deteccion: entre ambos puntos detected_language solo se usa en logs.
+        # Jerarquia resultante: TEXTO > CONVERSACION > BODY > HEADER > DEFAULT.
+        # Interruptor LANG_DETECT_HISTORY_ENABLED (apagado si falta: comportamiento identico al anterior).
+        # language_from_conversation_turns nunca lanza; si algo falla devuelve None y no cambia nada.
+        if _text_lang is None and conversation_session is not None:
+            from src.api.utils.language_detection import (
+                language_history_enabled as _lang_history_enabled,
+                language_from_conversation_turns as _lang_from_turns,
+            )
+            if _lang_history_enabled():
+                _history_lang = _lang_from_turns(
+                    getattr(conversation_session, "turns", None) or [],
+                    supported_languages=_CH_SUPPORTED,
+                )
+                if _history_lang is not None:
+                    # Evento de log para medir en produccion cuantas veces decide la memoria y si cambia el idioma.
+                    # OJO: este logger es structlog (no acepta argumentos %s posicionales): evento + campos con nombre.
+                    # En Cloud Logging queda como jsonPayload.event="lang_from_history" con lang/replaced/replaced_method.
+                    logger.info(
+                        "lang_from_history",
+                        lang=_history_lang,
+                        replaced=detected_language,
+                        replaced_method=detection_method,
+                    )
+                    detected_language = _history_lang
+                    detection_method = "conversation_history"
               
         # Obtener componentes necesarios con manejo robusto
         # mcp_client = None

@@ -119,8 +119,10 @@ class TestLayers:
     @pytest.mark.parametrize("query,expected", [
         ("¿talla M?", "es"), ("¡genial!", "es"), ("niña", "es"),
         ("est-ce dispo ?", "fr"), ("Puis-je payer en 3 fois ?", "fr"), ("Acceptez-vous Twint ?", "fr"),
-        ("d'autres couleurs ?", "fr"), ("la fenêtre", "fr"), ("le lin respire-t-il ?", "fr"),
+        ("j'adore ce sac", "fr"), ("la fenêtre", "fr"), ("le lin respire-t-il ?", "fr"),
     ])
+    # R-48b (13/12): "d'autres couleurs ?" sale de esta lista: d' l' c' ya no son marca exclusiva del frances
+    # (el italiano las usa: "l'inverno", "c'e"); ahora lo decide el modelo (ver test_r48b_language_memory.py).
     def test_exclusive_marks_decide_alone(self, model_on, monkeypatch, query, expected):
         # Sin modelo: las marcas exclusivas deciden igual (no llegan al modelo)
         monkeypatch.setattr(ld, "_get_language_model", lambda: (_ for _ in ()).throw(AssertionError("no debe usarse")))

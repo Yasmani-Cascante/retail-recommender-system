@@ -213,7 +213,10 @@ def _detect_language_regex(
 #   1. Marcas EXCLUSIVAS de un idioma (no existen en los otros): deciden solas.
 #        espanol: ¿ ¡ n con tilde
 #        frances: inversion ("est-ce", "est-il", "Acceptez-vous", "Puis-je", "respire-t-il"), contracciones con
-#                 apostrofo (d' l' j' qu' n' s' c' m' t' + vocal), y e/u/o con circunflejo y "oe" ligada
+#                 apostrofo (j' qu' n' s' m' t' + vocal), y e/u/o con circunflejo y "oe" ligada
+#                 R-48b (13/12): c' d' l' YA NO son marca: el italiano tambien las usa ("c'e", "d'oro",
+#                 "per l'inverno") y la validacion independiente encontro 4 mensajes italianos forzados a frances.
+#                 Esas frases las decide el modelo (paso 2); en el corpus de 3405 no cambia ninguna respuesta.
 #      Si aparecen marcas de los dos idiomas, no deciden y se pasa al paso 2.
 #   2. Modelo py3langid (copiado en src/api/utils/_vendor/py3langid, ver su README_VENDOR.md) sobre los idiomas que
 #      acepta quien llama (de los cinco es/en/fr/de/it):
@@ -239,7 +242,7 @@ _lang_logger = _logging.getLogger(__name__)
 _ES_EXCLUSIVE = re.compile(r"[\u00bf\u00a1\u00f1\u00d1]")          # ¿ ¡ ñ Ñ
 _FR_EXCLUSIVE = re.compile(
     r"\best-(ce|il|elle|on)\b"                                     # est-ce, est-il...
-    r"|\b(d|l|j|qu|n|s|c|m|t)'[aeiouy\u00e9\u00e8\u00ea\u00e0\u00e2\u00ee\u00f4\u00fb\u0153h]"  # d'autres, l'article...
+    r"|\b(j|qu|n|s|m|t)'[aeiouy\u00e9\u00e8\u00ea\u00e0\u00e2\u00ee\u00f4\u00fb\u0153h]"  # j'ai, qu'il, n'est (R-48b: sin c' d' l')
     r"|[\u00ea\u00fb\u00f4\u0153\u00ca\u00db\u00d4\u0152]"       # e u o con circunflejo, oe ligada
     r"|\b\w+-(je|tu|nous|vous|ils|elles|on)\b"                     # Puis-je, Acceptez-vous
     r"|\b\w+-t-(il|elle|on)\b",                                    # respire-t-il
@@ -335,6 +338,70 @@ def detect_language_from_text(
     except Exception as error:  # noqa: BLE001 -- nunca rompe la peticion
         _lang_logger.warning("lang_detect_model_error error=%s", type(error).__name__)
         return _detect_language_regex(text, supported_languages)
+
+
+# ═══════════════════════════════════════════════════════════════
+# R-48b (13/12/2026): MEMORIA DE IDIOMA DE LA CONVERSACION
+# ═══════════════════════════════════════════════════════════════
+# Problema medido (validacion independiente de B', 652 mensajes): 32 de los 41 errores del peor caso son mensajes
+# cortos que no dicen su idioma ("baskets blanches 41", "silver necklaces", "disponible en S ?"). B' no se arriesga
+# (bien), y entonces decide el navegador; si el navegador esta en otro idioma, la respuesta sale en ese otro idioma.
+# Ningun detector puede acertar con solo esas palabras: "disponible en S ?" se escribe igual en espanol y en frances.
+# Pero en una conversacion real el mensaje corto casi nunca llega solo: viene despues de otro mas largo de la misma
+# clienta. La sesion ya guarda sus preguntas anteriores (MCPConversationContext.turns[].user_query).
+# Regla [Y 13/12]: si el mensaje actual NO dice su idioma, se usa el del ultimo mensaje de la conversacion que SI lo
+# dijo (del mas reciente al mas antiguo, como mucho _HISTORY_MAX_TURNS); si ninguno lo dice, el navegador, como hoy.
+# Ejemplo:
+#   turno 1: "Bonjour, je cherche des baskets blanches en cuir pour l'ete"   -> fr (lo dice el texto)
+#   turno 2: "baskets blanches 41"  (navegador en espanol)                  -> antes es; ahora fr (memoria)
+# Solo se usan los mensajes de la clienta (no las respuestas del chat, que salen en el idioma que se decidio).
+# Interruptor LANG_DETECT_HISTORY_ENABLED ("true" para usarlo; apagado si falta). NUNCA lanza excepciones.
+
+_HISTORY_MAX_TURNS = 6
+
+
+def language_history_enabled() -> bool:
+    """LANG_DETECT_HISTORY_ENABLED == "true" (apagado si falta)."""
+    return _os.environ.get("LANG_DETECT_HISTORY_ENABLED", "false").strip().lower() == "true"
+
+
+def _turn_user_query(turn) -> Optional[str]:
+    """La pregunta de la clienta en un turno guardado, sea objeto ConversationTurn o dict (formas compatibles)."""
+    if isinstance(turn, dict):
+        value = turn.get("user_query") or turn.get("query")
+    else:
+        value = getattr(turn, "user_query", None)
+    return value if isinstance(value, str) else None
+
+
+def language_from_conversation_turns(
+    turns,
+    supported_languages: set = {"es", "en", "fr", "de", "it"},
+    max_turns: int = _HISTORY_MAX_TURNS,
+) -> Optional[str]:
+    """
+    Idioma del ultimo mensaje de la clienta (en los turnos ANTERIORES de la sesion) que dice su idioma; None si
+    ninguno lo dice, si no hay turnos o si algo falla. Usa detect_language_from_text, asi que respeta el
+    interruptor de B' (LANG_DETECT_MODEL_ENABLED). El interruptor de la memoria lo comprueba quien llama.
+
+        >>> language_from_conversation_turns([{"user_query": "Bonjour, je cherche des baskets en cuir"}])
+        'fr'
+        >>> language_from_conversation_turns([])
+        None
+    """
+    try:
+        recent = list(turns or [])[-max_turns:]
+        for turn in reversed(recent):                        # del mas reciente al mas antiguo
+            query = _turn_user_query(turn)
+            if not query:
+                continue
+            lang = detect_language_from_text(query, supported_languages)
+            if lang is not None:
+                return lang
+        return None
+    except Exception as error:  # noqa: BLE001 -- nunca rompe la peticion
+        _lang_logger.warning("lang_history_error error=%s", type(error).__name__)
+        return None
 
 
 def detect_language_from_request(
