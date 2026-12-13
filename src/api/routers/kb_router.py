@@ -15,10 +15,11 @@ Version: H1 - Structured Logging Migration
 """
 
 import asyncio
+import os
 import structlog  # ✅ H1: Structured Logging Migration
 from typing import Optional
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Security, status
 from fastapi.responses import JSONResponse
 
 from src.api.core.intent_types import InformationalSubIntent
@@ -398,8 +399,32 @@ async def kb_health_check(request: Request = None):
         )
 
 
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# R-63 (b) [Y 13/12/2026]: POST /kb/sync exige la clave del API (cabecera X-API-Key)
+# ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Antes cualquiera podia lanzar una sincronizacion completa de la base de conocimiento (11 paginas x idiomas contra
+# Shopify) sin credenciales. Mismo mecanismo que los endpoints que llama Cloud Scheduler (POST
+# /v1/admin/tfidf/rebuild, /v1/mcp/visual-search/index): security_auth.get_api_key -> 403 sin clave o con una clave
+# que no es la buena. Comprobado el 13/12: ningun trabajo de Cloud Scheduler llama a /kb/sync y las paginas se
+# actualizan por el sondeo interno (KBBackgroundSyncJob), no por HTTP; asi que protegerlo no rompe nada programado.
+# Interruptor KB_SYNC_REQUIRE_API_KEY: protegido si falta (seguro por defecto); "false" = como antes (vuelta atras
+# sin reconstruir). Las rutas GET de /kb (lecturas) no cambian.
+from src.api.security_auth import api_key_header, get_api_key  # noqa: E402 -- junto al cambio, a proposito
+
+
+def kb_sync_requires_api_key() -> bool:
+    """KB_SYNC_REQUIRE_API_KEY distinto de "false" (true si falta)."""
+    return os.environ.get("KB_SYNC_REQUIRE_API_KEY", "true").strip().lower() != "false"
+
+
+async def require_kb_sync_api_key(api_key: Optional[str] = Security(api_key_header)) -> None:
+    """Dependencia de POST /kb/sync: con el interruptor encendido, exige la clave (403 si falta o no es valida)."""
+    if kb_sync_requires_api_key():
+        await get_api_key(api_key)
+
+
 @router.post("/sync")
-async def trigger_kb_sync(request: Request = None):
+async def trigger_kb_sync(request: Request = None, _auth: None = Depends(require_kb_sync_api_key)):
     """
     Trigger manual KB sync from Shopify.
     
