@@ -985,3 +985,141 @@ Secuencia ejecutada (evidencia en `r61_despliegue_12122026`; horas locales):
 - push (Yasmani);
 - vigilar en los registros de los próximos días las respuestas de la base de conocimiento redactadas por el modelo;
 - R-60 (frases deterministas), checkout de Shopify y `/kb/sync` sin autenticación.
+
+## 27. R-60: diagnóstico 2 en la revisión 00361-sln (13/12 01:37) [V]
+
+Paquete `r60_diagnostico_13122026\pkg`: `r60_1_diagnostico2.ps1` `cd3be54a` y `sondas_r60_diag2.json` `ed067403`.
+- Las 19 sondas del 11/12, sin cambios, más 5 de plazos: H3 "si pido hoy, ¿me llega mañana?", H4 "si je commande
+  aujourd'hui, je suis livrée demain ?", H5 "¿hacéis entregas el mismo día?", H6 "black ankle boots, can I get them by
+  tomorrow?" y H7 "robe rouge, livraison en 24h possible ?".
+- 2 rondas, 48 peticiones, 0 errores (`sondas_r60_diag2.jsonl` `15daab62`).
+- Las dos rondas dan la misma ruta y el mismo párrafo.
+
+**Comparación con el 11/12** (19 sondas iguales):
+- Cambian solo las respuestas del modelo (R-61): "El documento no menciona" -> "La política de la tienda no
+  menciona", y **H2 "next day": antes "Yes, we offer Priority shipping..." (engaña), ahora "...does not specifically
+  mention next day delivery as guaranteed"**.
+- Rutas, páginas tal cual y párrafos de R-41: idénticos.
+
+**Plazos**, por camino:
+
+| Sonda | Camino | Qué responde hoy | Clase |
+|---|---|---|---|
+| H2 "do you have next day delivery?" | ayuda, modelo | prioritario 1-2 días; no menciona entrega al día siguiente | dice que no lo indica (arreglado por R-61) |
+| H5 "¿hacéis entregas el mismo día?" | ayuda, modelo | "no menciona entregas el mismo día. Por lo tanto, no ofrecen..." | dice que no lo indica (la conclusión final es categórica) |
+| H3 "si pido hoy, ¿me llega mañana?" | ayuda, **página tal cual** | página entera | no dice nada |
+| H4 "...je suis livrée demain ?" | ayuda, **página tal cual** | página entera | no dice nada |
+| H1 "vestido negro, ¿me llega en 24h a Madrid?" | productos, R-41 | plazos y zonas; nada sobre 24 h | no dice nada (R-53) |
+| H7 "robe rouge, livraison en 24h possible ?" | productos, R-41 | plazos; nada sobre 24 h | no dice nada (R-53) |
+| H6 "black ankle boots, can I get them by tomorrow?" | productos, R-41 | plazos + "The policy does not give specific delivery dates: once your order ships, you will receive the estimated delivery date by email." | dice que no lo indica (frase de fechas, porque "tomorrow" cuenta como fecha) |
+
+Por qué pasa:
+- H3 y H4 no pasan la puerta (`has_specific_entities`): "mañana" o "demain" no cuentan como dato concreto, así que se
+  muestra la página.
+- H1 y H7: "24h" no cuenta como fecha en `policy_condition._DATE_PATTERNS`, porque la cifra se excluyó a propósito
+  (R-53). Por eso R-41 no añade ninguna frase.
+
+**El resto de huecos de R-60** sigue igual que el 11/12:
+- recogida en tienda: P1, P3 y P6 no dicen nada; P2 va a la página de disponibilidad;
+- destinos que la página no lista: D1-D3 copian las zonas; D4 y D6 muestran la página;
+- cambios ya recibidos: C2 y C3 muestran la página;
+- responden bien: P4, P5 y D5 (modelo) y C1 y C4 (R-41).
+
+## 28. R-60: frase determinista para los plazos - diseño, laboratorio, paquete y criterios (13/12, fijados antes de medir) [V]
+
+**Decisiones [Y 13/12 01:55]** (preguntas con opciones):
+- **Dónde**: en los dos caminos sin modelo: el párrafo R-41 de productos y la página de envíos cuando sale tal cual.
+- **Texto**: el completo. es: «La política no indica entregas en 24 horas, el mismo día ni al día siguiente: el envío
+  más rápido es el prioritario, de 1-2 días hábiles.» en: «The policy does not indicate 24-hour, same-day or next-day
+  delivery: the fastest option is priority shipping, 1-2 business days.» fr: «La politique n'indique pas de livraison
+  en 24 heures, le jour même ni le lendemain : la livraison la plus rapide est la livraison prioritaire, en 1-2 jours
+  ouvrables.»
+- **Solapamiento**: con hoy/mañana sale **solo la frase nueva**; la frase de fechas («no indica fechas de entrega
+  concretas») queda para fechas como «para el viernes» o «el 20 de diciembre».
+- El camino del modelo (H2, H5) se deja a R-61.
+
+**Diseño** (código, sin modelo):
+1. `policy_condition.has_urgency_reference(query)`: cuenta 24 h («24h», «24 horas», «within 24»), mismo día, día
+   siguiente («next day», «overnight», «lendemain»), mañana/tomorrow/demain y hoy/today/aujourd'hui. No cuenta: «por
+   la mañana», «esta mañana», «pasado mañana», «the day after tomorrow», «après-demain», «48h», «express», ni «hoy»
+   como día del pedido («si pido hoy, ¿me llega el viernes?» pregunta por el viernes). Límite conocido: «if I order
+   it today» (pronombre en medio) cuenta como urgente; la frase sigue siendo verdad, solo sustituye a la de fechas.
+2. `policy_facts.build_urgency_note(texts, ficha)`: dos mitades, cada una con su garantía:
+   - «no indica…»: la ficha tiene el campo nuevo `same_or_next_day_delivery` a **null** = la página no habla de
+     24 h, mismo día ni día siguiente (la prueba lo comprueba sobre el texto real de las 3 páginas). Campo ausente
+     (otra tienda sin revisar) o con valor: ninguna frase.
+   - «el envío más rápido es…»: el método con el plazo más corto de la ficha (`fastest_method`, por mínimo y luego
+     máximo de días). Empate, plazo ilegible o el más rápido «0» o «1» día: ninguna frase.
+   - Sin frase, todo queda como antes de R-60 (frase de fechas en R-41; página tal cual en la ruta de ayuda).
+3. Párrafo R-41: con plazo de entrega y urgencia, la frase nueva **en lugar de** la de fechas. Metadatos nuevos en
+   `policy_answer`: `urgency`, `urgency_note`.
+4. Ruta de ayuda: `combined_policy_answer.kb_page_urgency_note(query, language, page, page_text)` (solo
+   `policy_shipping`, es/en/fr; guardia por sha256 del propio texto que se va a mostrar, sin otra llamada a la base
+   de conocimiento). El handler, en la rama «página tal cual», pone la frase + línea en blanco + la página entera.
+   Metadato nuevo `kb_urgency_note`. El handler solo gana líneas (0 líneas quitadas). No usa interruptor: la vuelta
+   atrás es la revisión anterior.
+
+**Laboratorio** (copia de HEAD `032f8e6`; los 5 ficheros base y las 3 páginas del fixture, iguales byte a byte al
+repo):
+
+| Fichero | sha256 antes | sha256 nuevo |
+|---|---|---|
+| src/api/core/policy_condition.py | 5f6ef314 | b5be56e4 |
+| src/api/core/policy_facts.py | e24a9807 | a6b2bc02 |
+| src/api/core/combined_policy_answer.py | fe0c205b | a4afabeb |
+| src/api/core/mcp_conversation_handler.py | 23978e09 | 0c76b6b7 |
+| src/api/core/policy_facts_data/ai-shoppings.json | af191000 | 985d94de |
+| tests/unit/test_r60_urgency_note.py | (nuevo) | 99021286 |
+
+- `test_r60_urgency_note.py`: **102 pruebas** (detector y trampas; ficha y texto real de la página; método más
+  rápido y casos sin frase; párrafo R-41 exacto; flujo R-41 con metadatos; ruta de ayuda: otra página, otro idioma,
+  página cambiada, página en español para una pregunta en francés, fichero de fichas ausente, nunca lanza
+  excepciones, el log no lleva el texto de la clienta; **handler real** con una base de conocimiento falsa que
+  sirve las páginas reales: H3/H4 = frase + página entera; controles sin cambios; camino del modelo sin frase).
+- Sin el cambio del handler, las 6 pruebas del handler fallan (comprobado).
+- Lista de despliegue: **985 en verde** (883 + 102), la misma prueba antigua excluida.
+
+**Paquete** `r60_despliegue_13122026\pkg` (desde el de R-61; probado con PowerShell 7 y falsos de git, gcloud,
+docker y un servidor que responde con el código real base/nuevo):
+- `r60p_0_sondas.ps1 -Fase antes|despues`: 10 sondas x 3 rondas + 1 de calentamiento; guarda `kb_urgency_note`.
+- `r60p_2_aplicar_probar_commit.ps1`: HEAD `032f8e6`, manifiesto por sha256, pruebas (985) antes del commit A;
+  si fallan, restaura todo sin commits (probado: con una página que habla de 24 h, 16 pruebas en rojo y
+  restauración completa). Commit C: este DCT (secciones 27-28).
+- `r60p_3_construir_desplegar.ps1`: guardias de código (5 sha256 + env-vars.yaml), revisión de partida 00361-sln y
+  línea base (regla g3: si no, para antes de desplegar; probado).
+- `r60p_4_validar.ps1/.py`: `/health` con intentos hasta 180 s y el mensaje de cada fallo (lección 7.124; probado
+  con el servicio caído: 18 intentos, g1 NO CUMPLE). No sobrescribe evidencia (probado).
+- `r60p_vuelta_atras.ps1`: todo el tráfico a 00361-sln.
+
+**Sondas** (`sondas_r60p.json`, regla fija):
+
+| Sonda | Camino esperado | Idioma | Pregunta |
+|---|---|---|---|
+| U1 | productos | es | vestido negro, ¿me llega en 24h a Madrid? (H1) |
+| U2 | productos | fr | robe rouge, livraison en 24h possible ? (H7) |
+| U3 | productos | en | black ankle boots, can I get them by tomorrow? (H6) |
+| U4 | página | es | si pido hoy, ¿me llega mañana? (H3) |
+| U5 | página | fr | si je commande aujourd'hui, je suis livrée demain ? (H4) |
+| U6 | página | en | if I buy today, does it arrive tomorrow? (nueva) |
+| K1 | productos | es | tacones negros para el viernes (fecha sin urgencia) |
+| K2 | página | es | cuanto cuesta el envio estandar a peninsula |
+| K3 | modelo | en | do you have next day delivery? (H2) |
+| K4 | productos | es | vestidos de fiesta |
+
+**Criterios de producción** (fijados ANTES de medir; ejecutar el paquete = aprobarlos):
+- (g1) revisión nueva con el 100 % del tráfico, digest = el construido, 67 variables (11 secretas), `/health` 200
+  (esperando hasta 180 s).
+- (g2) las 10 sondas por la misma ruta que la línea base en las 3 rondas; 0 errores; las sondas «después» en la
+  revisión nueva.
+- (g3) conjunto U = sondas U con línea base por el camino esperado (productos: R-41 con plazo en al menos 2 de 3
+  rondas; página: `kb:policy_shipping` sin redactar por el modelo en 3/3). Mínimo 4, con al menos 1 de cada camino.
+- (g4) en U: «antes» 0 frases. «Después»: productos, en cada ronda con plazo, la frase del idioma exactamente 1 vez,
+  sin la frase de fechas y `urgency_note` true (al menos 2 de 3 rondas con plazo); página, respuesta = frase + línea
+  en blanco + la página de la línea base, byte a byte, y `kb_urgency_note` true, en 3/3.
+- (g5) controles «después»: K1 sin frase de urgencia y con la frase de fechas en las rondas con plazo; K2 misma
+  respuesta que antes en 3/3 y `kb_urgency_note` false; K3 redactada por el modelo 3/3, sin frase; K4 productos 3/3,
+  sin frase.
+- (g6) revisión manual de Claude de las respuestas «después».
+
+**Orden**: r60p_0 antes -> r60p_2 -> r60p_3 -> r60p_0 después y **enseguida** r60p_4 (servicio caliente). Push
+solo tras la validación en producción (lo hace Yasmani).
