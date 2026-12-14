@@ -636,3 +636,129 @@ salida del 13/12).
 **Backlog:**
 - Ver por qué la reconstrucción diaria de TF-IDF ocupa unos 1,8 GiB y en qué zona horaria se ejecuta.
 - Valorar cargar el pickle desde GCS al arrancar (Paso B2, pendiente) en lugar de reentrenar en la instancia.
+
+## 15. En producción: `retail-recommender-00364-9dm` (14/12, 00:04-00:48) [V]
+
+Commits `7b5eef4` (A1), `f208298` (A2), `f176a0d` (A3), `115d796` (A4), `102b97f` (A5) y `c3b4307` (C), encima de
+`db5da94`, sin push. Imagen `sha256:03c66631…`, memoria 3 GiB, 64 variables normales y 10 secretas.
+
+**Pasos:**
+- **Guardia de memoria con 3 GiB:** previsto 63,7 %, OK.
+- **Sondas «antes»:** 39 registros, 0 errores. La petición de calentamiento tardó 104 s: arranque en frío.
+- **`r48p_2`:** 1270 pruebas en verde y 6 commits.
+  - Los avisos de git «LF will be replaced by CRLF» son de `core.autocrlf` y no cambian el contenido guardado.
+- **`r48p_3`:** prueba de la imagen con **SMOKE OK** (python 3.11.18, numpy 1.23.5, modelo `f4f4a2c3`, +107 MiB al
+  cargarlo). Despliegue en unos 2 minutos.
+
+**Criterios (sección 14.3):**
+- **(p1) CUMPLE:** revisión nueva con el 100 % del tráfico, el digest, 64 + 10 variables, los 4 interruptores, 3Gi y
+  `/health` 200 al primer intento.
+- **(p2) CUMPLE:** 39 registros, 0 errores, misma revisión y misma sesión.
+- **(p3) CUMPLE: 39/39.**
+  - 52 eventos `lang_decision`: 51 peticiones más el calentamiento. Los campos llegan como claves de `jsonPayload` y
+    no traen ningún texto.
+  - Métodos: `text_content` 40, `conversation_history` 6, `conversation_history_short` 6.
+- **(p4) CUMPLE:** 0 avisos de error de idioma.
+- **(p5) CUMPLE** (revisión manual de Claude de las 39 respuestas): todas en el idioma esperado.
+  - L1, L2, L3, M1 y M2 salían en español antes del cambio y ahora salen en francés o inglés.
+  - K7 (el coste de R-48c) ahora sale en inglés, como se esperaba.
+  - Los controles no cambian.
+  - El detector automático coincide en 39/39.
+- **(p6) CUMPLE:** máximo del percentil 99 por minuto, 57 % de 3 GiB (~1751 MiB).
+- **(p7) CUMPLE, pero el validador dijo FALLO por un error suyo** [V]:
+  - En PowerShell 5.1, `Tee-Object` escribe el fichero en **UTF-16 LE**, y `r48p_4_validar.py` lo leía como UTF-8,
+    así que no encontraba el texto.
+  - Leído como UTF-16, `smoke_imagen_r48p.txt` termina en «SMOKE OK».
+  - La guardia de `r48p_3` (`Select-String`) sí lo leyó bien, y por eso publicó.
+  - **Lección 7.132:** cualquier fichero que escriba `Tee-Object` o `Out-File` en PS 5.1 hay que leerlo detectando la
+    marca de orden de bytes (BOM). Las salidas `salida_*.txt` también están en UTF-16.
+- **(p8) PENDIENTE:**
+  - La política se creó y está habilitada, con el canal de email (ya existía) y el filtro correcto.
+  - Pero **el email de la prueba no llegó.**
+  - La entrada de prueba se escribió 16 s después de crear la política.
+  - Diagnóstico de solo lectura: `r48p_6_diag_alerta.ps1` (`90ba2cc5`). Comprueba la entrada, el filtro, las
+    exclusiones del sink `_Default`, el canal y la política.
+
+**Informativo:**
+- Latencia sin cambios apreciables (L4 2904 → 2308 ms; K1 2921 → 3192 ms; resto ±10 %).
+
+**Observaciones ajenas al idioma, también antes del cambio (backlog):**
+- L3 («Le total de ma commande est différent de celui du panier») va a la página de seguimiento de pedidos.
+- L1 y M1 recomiendan productos que no tienen que ver con lo pedido (bolso de cubo, zapatillas): relevancia de la
+  búsqueda de productos.
+
+## 16. Cierre: alerta R-64 comprobada y aviso de GitGuardian (14/12, 01:20) [V]
+
+### 16.1 (p8) CUMPLE: la alerta R-64 llega por email
+
+**Diagnóstico** (`r48p_6_diag_alerta.ps1`, de solo lectura):
+- La entrada de la primera prueba **sí existía** (23:48:15 UTC) y el filtro de la política la encontraba.
+- El sink `_Default` solo excluye los registros de auditoría.
+- El canal de email estaba habilitado y con la dirección correcta.
+- La política estaba habilitada, con el canal y un límite de 3600 s entre avisos.
+
+**Segunda prueba** (`r48p_5_alerta.ps1 -Probar`, 00:16 UTC): llegó un email de Google Cloud Alerting a las 01:17 hora
+local.
+- Asunto: «[ALERT - Warning] R-64 ficha de politica desactualizada (retail-recommender)…».
+- Incidente abierto a las 00:17 UTC, con `revision_name: r48p-prueba-alerta`.
+- Incluye la documentación de la política (qué hacer).
+
+**Por qué no llegó el primero [H]:** la entrada de prueba se escribió 16 s después de crear la política, que
+probablemente aún no estaba activa. La segunda prueba, con la misma configuración, funcionó.
+
+**Lección 7.133:** después de crear una política de alerta basada en logs, hay que esperar unos minutos antes de
+probarla.
+
+**Nota:** el incidente de prueba se cierra solo a los 7 días (`autoClose`), o se puede cerrar a mano en la consola.
+Mientras siga abierto, una entrada nueva no vuelve a enviar email antes de que pase la hora del límite.
+
+### 16.2 Aviso de GitGuardian: falso positivo
+
+GitGuardian avisó el 13/12 a las 16:00 de un «X-API-Key Secret» en el commit `724defe`.
+- Ese commit es el A4 de R-63: `env-vars.yaml` y `tests/unit/test_r63_policy_notes_and_ops.py`. Ya está en
+  `origin/feature/visual_search`.
+- **Qué es [V]:** el valor marcado es el **valor de prueba** de la clave en la fixture `sync_app`: «clave-de-prueba-…»
+  (19 caracteres; estructura `clave-aa-aaaaaa-999`). Se usa en `monkeypatch.setattr(security_auth, "API_KEY", …)` y en
+  la cabecera `X-API-Key` de la prueba de `/api/v1/kb/sync`.
+- **No es la clave real:** la clave real tiene 32 caracteres (la longitud la imprimen las sondas sin mostrarla), así
+  que no puede ser la misma.
+- El valor no se ha mostrado en ninguna salida: solo su longitud y su estructura.
+- Los 6 commits de R-48 (`db5da94..c3b4307`) no tienen ningún literal de clave, token ni contraseña. Revisado con el
+  diff añadido, sin mostrar valores.
+
+**Qué hacer:**
+- En el panel de GitGuardian, marcar el incidente como falso positivo: es una credencial de prueba.
+- No hace falta rotar la clave real.
+
+**Lección 7.134:** los valores de prueba de cabeceras de autenticación activan los detectores de secretos aunque sean
+falsos. Hay dos opciones: usar valores que el detector reconozca como de prueba, o añadir el comentario `# ggignore` en
+esa línea y comprobar los commits antes del push.
+
+### 16.3 Estado final
+
+**R-48, R-48b, R-48c, `lang_decision`, memoria 3 GiB y la alerta R-64 por email: validados y cerrados.**
+- Criterios (p1)-(p8) cumplidos.
+- (p7) cumplido según la evidencia directa: el validador falló por la codificación UTF-16, lección 7.132.
+
+**Producción:** `retail-recommender-00364-9dm`. Vuelta atrás: `r48p_vuelta_atras.ps1`.
+
+**Commits:** `7b5eef4`…`c3b4307`, más el de este cierre. El push lo hace Yasmani.
+
+**Pendiente, en el orden acordado:**
+1. **Fase 3:** checkout frente a páginas (decisión de Yasmani en Shopify).
+2. **Fase 4, limpieza:**
+   - deshabilitar la versión de `perplexity-api-key`; ya es posible, porque hay un despliegue encima de 00363;
+   - ciclo de vida de Artifact Registry;
+   - auditoría de Secret Manager.
+3. **Fase 5:** extractor de fichas v2.
+4. **Fase 6:** banco del carril 3.
+5. **Fase 7:** restos del carril 1.
+6. **Fase 8:** R-39, el arranque en frío. Hoy el calentamiento tardó 104 s.
+
+**Seguimiento:**
+- Revisar los eventos `lang_decision` con tráfico real: con qué frecuencia el navegador no coincide con el idioma
+  escrito, y cuántos cambios de idioma llegan con un mensaje corto (el coste de R-48c).
+- Backlog nuevo:
+  - la memoria de la reconstrucción diaria de TF-IDF;
+  - el enrutado de L3 (va a seguimiento de pedidos);
+  - la relevancia de productos en L1 y M1.
