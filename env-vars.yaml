@@ -161,3 +161,8 @@ LANG_DETECT_HISTORY_ENABLED: "true"
 LANG_DETECT_HISTORY_SHORT_ENABLED: "true"
 # Evento lang_decision: una linea por mensaje con lo que dijo cada senal de idioma (sin el texto). Solo observacion.
 LANG_DECISION_LOG_ENABLED: "true"
+# Fase 5.1 [Y 16/12, 18/12]: fichas de politica (datos de envios y devoluciones del chat) desde la tabla
+# policy_fichas, con copia en memoria releida cada 5 min y caducidad de 11 min sin lectura correcta (despues: sin
+# datos de fichas, "fallar cerrado"). El JSON de la imagen NO es reserva en este modo. Vuelta atras sin reconstruir:
+# poner "false" (vuelve al JSON de la imagen). DCT_Fase5_Fichas_Auditor_Plan_16122026.md.
+POLICY_FACTS_FROM_DB: "true"
