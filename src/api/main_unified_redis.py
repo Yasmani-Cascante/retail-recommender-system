@@ -2152,6 +2152,21 @@ async def lifespan(app: FastAPI):
                 app.state.knowledge_base = kb_v2  # alias para compatibilidad con routers
                 knowledge_base_v2 = kb_v2  # module-level alias
                 knowledge_base = kb_v2     # module-level alias
+
+                # Fase 5.1 [Y 16/12, 18/12]: fichas de politica desde la tabla policy_fichas (POLICY_FACTS_FROM_DB).
+                # Arranca el temporizador que lee las fichas aprobadas AHORA (antes del primer trafico) y despues cada
+                # 5 min. Apagado (por defecto): no hace nada. Nunca impide arrancar el servicio. structlog: sin %s.
+                try:
+                    from src.api.core import policy_facts_store
+                    if policy_facts_store.db_enabled():
+                        app.state.policy_facts_refresh_task = policy_facts_store.ensure_refresh_loop(
+                            lambda: getattr(app.state, "db_pool", None)
+                        )
+                        logger.info("policy_facts_refresh_loop_started",
+                                    refresh_s=policy_facts_store.refresh_interval_s(),
+                                    max_age_s=policy_facts_store.max_age_s())
+                except Exception as _pf_error:  # noqa: BLE001
+                    logger.warning("policy_facts_db_error", stage="startup", error=type(_pf_error).__name__)
                 
                 # 5. Start Background Sync Job (optional)
                 if settings.KB_ENABLE_BACKGROUND_SYNC:

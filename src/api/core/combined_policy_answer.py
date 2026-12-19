@@ -270,8 +270,40 @@ def _load_facts(path: str) -> Dict[Tuple[str, str], dict]:
     return {(f["page"], f["lang"]): f for f in data.get("fichas", [])}
 
 
+def _policy_facts_from_db() -> bool:
+    """Interruptor de la Fase 5.1 (POLICY_FACTS_FROM_DB). Nunca lanza excepciones."""
+    try:
+        from src.api.core import policy_facts_store
+        return policy_facts_store.db_enabled()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _policy_facts_db_pool():
+    """Pool asyncpg de la base de conocimiento (el mismo que usa la KB), o None si no hay KB."""
+    kb = resolve_knowledge_base()
+    return getattr(kb, "db", None) if kb is not None else None
+
+
 def load_policy_facts() -> Dict[Tuple[str, str], dict]:
-    """Fichas de la tienda (POLICY_FACTS_FILE o la de la demo). Sin fichero o ilegible: {} (solo cierres: ninguno)."""
+    """
+    Fichas de la tienda.
+
+    - POLICY_FACTS_FROM_DB apagado (o ausente): el JSON de la imagen, exactamente como antes. Sin fichero o
+      ilegible: {} (solo cierres: ninguno).
+    - Encendido (Fase 5.1, [Y 16/12] y [Y 18/12]): SOLO las fichas aprobadas de la tabla policy_fichas, desde la
+      copia en memoria de policy_facts_store (nunca se consulta la base de datos aqui). Si la copia caduco o aun no
+      hay ninguna: {} -> la respuesta sale sin datos de fichas (fallar cerrado). El JSON NO es reserva en este modo.
+      Como respaldo, si el temporizador de refresco no esta vivo, se arranca aqui.
+    """
+    try:
+        from src.api.core import policy_facts_store
+        if policy_facts_store.db_enabled():
+            policy_facts_store.ensure_refresh_loop(_policy_facts_db_pool)
+            return policy_facts_store.effective_facts()
+    except Exception as error:  # noqa: BLE001 -- nunca rompe la respuesta; con el interruptor encendido: sin fichas
+        logger.warning("policy_answer_error stage=facts_db error=%s", type(error).__name__)
+        return {}
     path = os.environ.get("POLICY_FACTS_FILE") or _DEFAULT_FACTS_FILE
     try:
         return _load_facts(path)
@@ -295,23 +327,31 @@ def resolve_knowledge_base():
         return None
 
 
-async def current_page_hash(kb_obj, page: str, language: str) -> Optional[str]:
+async def current_page_info(kb_obj, page: str, language: str) -> Tuple[Optional[str], Optional[str]]:
     """
-    sha256 del texto de la pagina que la base de conocimiento sirve AHORA en `language` (cache Redis <1 ms).
-    Es el mismo texto con el que se escribio la ficha. Si la KB cae al espanol por falta del idioma, el hash no
-    coincide con la ficha del idioma pedido y no se escriben datos (solo el cierre). None si no hay respuesta.
+    (sha256, titulo) del texto de la pagina que la base de conocimiento sirve AHORA en `language` (cache Redis
+    <1 ms). El sha es el del mismo texto con el que se escribio la ficha. Si la KB cae al espanol por falta del
+    idioma, el hash no coincide con la ficha del idioma pedido y no se escriben datos (solo el cierre).
+    (None, None) si no hay respuesta.
     """
     if kb_obj is None:
-        return None
+        return None, None
     try:
         from src.api.core.intent_types import InformationalSubIntent
         maybe = kb_obj.get_answer(sub_intent=InformationalSubIntent(page), language=language, category=None)
         answer = await maybe if (asyncio.iscoroutine(maybe) or inspect.isawaitable(maybe)) else maybe
         text = getattr(answer, "answer", None)
-        return content_sha256(text) if text else None
+        title = getattr(answer, "title", None)
+        return (content_sha256(text) if text else None), (title if isinstance(title, str) and title else None)
     except Exception as error:  # noqa: BLE001
         logger.warning("policy_answer_error stage=kb page=%s lang=%s error=%s", page, language, type(error).__name__)
-        return None
+        return None, None
+
+
+async def current_page_hash(kb_obj, page: str, language: str) -> Optional[str]:
+    """sha256 del texto actual de la pagina (ver current_page_info). Se mantiene para los llamadores existentes."""
+    sha, _title = await current_page_info(kb_obj, page, language)
+    return sha
 
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -364,12 +404,19 @@ async def finish_policy_answer(task: Optional["asyncio.Task"], query: str, langu
                 pages.append(page)
         kb = kb_obj if kb_obj is not None else resolve_knowledge_base()
         fichas, hashes, titles = {}, {}, {}
+        # Fase 5.1 [Y 18/12]: con las fichas en la base de datos (POLICY_FACTS_FROM_DB) puede faltar la ficha a
+        # proposito (copia caducada: fallar cerrado). Sin ficha no se escriben datos, pero el cierre "Mas detalles
+        # en la pagina ..." debe seguir saliendo: el titulo se toma de la pagina que sirve la base de conocimiento.
+        # Con el interruptor apagado, exactamente como antes (titulo solo desde la ficha).
+        title_from_kb = _policy_facts_from_db()
         for page in pages:
             ficha = facts.get((page, lang))
             if ficha is not None:
                 fichas[page] = ficha
                 titles[page] = ficha.get("page_title")
-            hashes[page] = await current_page_hash(kb, page, lang)
+            hashes[page], kb_title = await current_page_info(kb, page, lang)
+            if title_from_kb and not titles.get(page) and kb_title:
+                titles[page] = kb_title
 
         # 3. El parrafo (codigo: plantillas + ficha; "la politica no indica ..." cuando la ficha no tiene el dato)
         # R-60: con urgencia (24 h, mismo dia, dia siguiente, manana, hoy) la frase de urgencia sustituye a la de
