@@ -392,3 +392,29 @@ el intento 3, con respuestas nuevas.
 **Riesgo de ajustar al corpus:** D1, D2 y D4 son generales; D3 se basa en lo visto en este corpus. La prueba fuera
 del corpus será la aprobación humana de 5.3 con páginas reales cambiadas.
 
+### 10.8 Resultado del intento 3 y corrección D5 para el intento 4 (20/12, ANTES de medir otra vez)
+**Resultado del intento 3 [V]** (`f52_medicion_intento3.jsonl`, 90 llamadas, 0 errores, 0,11 USD). Ninguno pasa:
+| | L1 | L2 | L3 | L4 | L6 | L7 |
+|---|---|---|---|---|---|---|
+| gemini-3.5-flash-lite | 0 ✔ | 91,4 % ✘ | 20/24 ✘ | ✔ | 4/6 ✘ | 0,0027 USD, p95 3,3 s ✔ |
+| gpt-6-luna | 0 ✔ | **100 %** ✔ | **24/24** ✔ | ✔ | **2/6** ✘ | 0,00052 USD, p95 7,6 s ✔ |
+- D2-D4 funcionaron en GPT-6 Luna: el seguimiento ya no queda en null y ningún `false` tumba una extracción.
+- Gemini sigue alterando la línea larga del envío gratis ("GRATIS** **in** compras") pese a D2: 5 extracciones
+  rechazadas. **Se descarta** (es un límite del modelo, no se arregla por código sin aceptar citas alteradas).
+- L6 de Luna [V]: en todas las repeticiones los **valores** coinciden salvo un texto libre (`refund_to` es: "A tu
+  método de pago original" / "método de pago original"); lo demás es **qué trozo de la misma línea** cita
+  ("Envío estándar GRATIS en compras mayores a $50 USD" con o sin el paréntesis final; "5,99 USD" o "Livraison
+  standard : 5,99 USD").
+- Aceptar Luna ahora sería cambiar L6 después de medir: no se hace.
+**Corrección D5 [Y 20/12] (solo código; el prompt no cambia, `PROMPT_SHA256 = c0c29e069b88…`):** la cita guardada
+es la **línea entera** de la página que contiene el trozo citado (texto comparable, sin la marca de lista). Si el
+trozo está en varias líneas, la primera. Sigue siendo literal (es una línea de la página) y `verify_ficha` la acepta.
+Las 6 fichas aprobadas pasan y conservan sus valores.
+**Estimación [H], no es medida:** con D5, las respuestas del intento 3 darían a Luna L6 5/6, justo en el umbral
+(queda `refund_to` es). Solo cuenta el intento 4, con respuestas nuevas.
+**Intento 4:** solo `openai/gpt-6-luna-20260922`, 3 repeticiones (45 llamadas), mismo corpus y mismos criterios
+L1-L7. Si L6 vuelve a fallar, no hay extractor con este diseño: fichas a mano (5.1 y R-64) y se sigue con 5.3/5.4.
+**Nota para producción:** el reconciliador extrae una sola vez por versión de página, así que la variación entre
+repeticiones no genera propuestas repetidas; L6 sigue siendo el criterio porque una ficha inestable haría que la
+diferencia que ve quien aprueba dependa del azar.
+
