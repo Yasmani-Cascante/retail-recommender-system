@@ -243,7 +243,7 @@ Evidencia: `r47_r51_06122026\r47_extractor_fichas.jsonl` (24 llamadas; 8 dieron 
   protección son las comprobaciones por código y la aprobación humana.
 - Producción: **5.2 y 5.3 juntas**. 5.2 se mide y se cierra en el laboratorio; va a producción con 5.3 para que una
   página cambiada siempre tenga una vía de aprobación.
-- Modelos a comparar en el laboratorio: `google/gemini-2.5-flash` y `openai/gpt-4.1-mini`.
+- Modelos a comparar en el laboratorio: `google/gemini-2.5-flash` y `openai/gpt-4.1-mini` (sustituidos en 10.6).
 
 ### 10.3 Diseño
 - **A. Reconciliador.** Al terminar cada ciclo de la sincronización, para cada página de política (2 páginas × 3
@@ -253,7 +253,7 @@ Evidencia: `r47_r51_06122026\r47_extractor_fichas.jsonl` (24 llamadas; 8 dieron 
   retoma. Una página nueva (otro idioma) sin ficha también se extrae.
 - **B. Extracción.** OpenRouter, `response_format` `json_schema` con `strict: true` y `provider.require_parameters:
   true` (OpenRouter: el soporte va por proveedor y no todos lo cumplen al pie de la letra; hay que validar cada
-  respuesta) [V 20/12, documentación de OpenRouter]. Temperatura 0. El esquema se genera a partir de las fichas
+  respuesta) [V 20/12, documentación de OpenRouter]. Temperatura 0 (sustituido en 10.6: valores por defecto del modelo). El esquema se genera a partir de las fichas
   actuales (una prueba garantiza que coinciden campo a campo). Los valores son siempre texto (los números también:
   "5.99", "5-7"). `page_title`, `page_handle` y el sha256 salen de la KB, no del modelo.
 - **C. Comprobaciones por código** (todas obligatorias; si una falla, no hay propuesta y queda un log con el motivo):
@@ -292,7 +292,7 @@ Evidencia: `r47_r51_06122026\r47_extractor_fichas.jsonl` (24 llamadas; 8 dieron 
   V8 añadir "Aceptamos cambios de talla" (es) → `exchanges` con cita.
 - T (trampa): T1 una página de ayuda sin datos de envío → ningún dato.
 - Repetición del v1: las 16 respuestas reales del v1 se pasan por las comprobaciones (sin red).
-**Medida:** `google/gemini-2.5-flash` (razonamiento desactivado) y `openai/gpt-4.1-mini`, 3 repeticiones por caso,
+**Medida:** `google/gemini-2.5-flash` (razonamiento desactivado) y `openai/gpt-4.1-mini` (sustituidos en 10.6), 3 repeticiones por caso,
 una llamada por extracción (como en producción). "Aceptado" = pasa las comprobaciones C1-C5.
 Igualdad de valores: números, sí/no y nombres de método o zona, iguales sin distinguir mayúsculas; descripciones
 libres (`refund_to`, `detail`…), una contiene a la otra sin distinguir mayúsculas.
@@ -329,3 +329,27 @@ Ninguna cambia un umbral; dicen cómo se cuenta lo que 10.4 ya fija.
   cualquiera, se para sin gastar.
 - **Herramientas:** `lab52_corpus.py` (corpus), `f52_lab_medir.py` (medición, guarda todo en jsonl),
   `lab52_puntuar.py` (L1-L7 y elección). Prompt `PROMPT_SHA256 = 84f184b9208f…`.
+
+### 10.6 Cambio de modelos y de petición (20/12, ANTES de medir)
+**Qué pasó [V]:** el paso 0 (commit `f58d6bf`, criterios 10.4-10.5) se ejecutó bien. En el paso 1, las 6 páginas
+tenían el sha256 de su ficha aprobada y el corpus pasó su guarda; la primera llamada a `google/gemini-2.5-flash`
+devolvió HTTP 404 "no longer available on OpenRouter: no provider serves this model anymore". El paquete paró sin
+puntuar (0 USD). La evidencia de ese intento se conserva (`f52_medicion.jsonl`, `f52_medicion_registro.txt`).
+**Al buscar el sustituto [V, documentación de OpenAI, 20/12]:** OpenAI apaga `gpt-4.1-mini`, `gpt-4o-mini` y
+`gpt-4.1` el **14/01/2027** (aviso del 14/10/2026; sustituto recomendado `gpt-6-luna`). El extractor no puede nacer
+con un modelo que caduca en 25 días.
+**Decisiones [Y 20/12]:**
+- Modelos: `google/gemini-3.5-flash-lite-20260721` (Google lo da como sustituto de Gemini 2.5 Flash; mismo precio en
+  OpenRouter, 0,30/2,50 USD por millón; razonamiento mínimo por defecto) y `openai/gpt-6-luna-20260922` (0,10/0,50
+  USD por millón). Ids con fecha: el modelo no cambia solo (los ids sin fecha son alias que siguen a la última
+  versión).
+- Petición: **sin `temperature` y sin `reasoning`** (valores por defecto de cada modelo). Motivo: los dos modelos
+  razonan; OpenAI suele rechazar `temperature` en modelos que razonan y Google recomienda no cambiarla en Gemini 3;
+  con `require_parameters: true` un parámetro no admitido deja el modelo sin proveedor (otro 404). Sustituye
+  "Temperatura 0" (10.3 B) y "razonamiento desactivado" (10.4). `max_tokens` 8000 (el razonamiento cuenta como
+  salida). Se registran además `finish_reason`, el proveedor y los tokens de razonamiento.
+- Los criterios L1-L7 y sus precisiones (10.4-10.5) **no cambian**. L6 (estabilidad entre repeticiones) cubre el
+  riesgo de no fijar la temperatura.
+- Riesgo de producción: el chat usa `openai/gpt-4o-mini` (redactor, mensaje de la búsqueda visual) y
+  `openai/gpt-4.1-mini` (reformulación KB, enrutado, clasificador de políticas). Pasa al orden de trabajo **justo
+  después de 5.2 + 5.3**, con su propio banco de fidelidad y antes del 14/01/2027.
