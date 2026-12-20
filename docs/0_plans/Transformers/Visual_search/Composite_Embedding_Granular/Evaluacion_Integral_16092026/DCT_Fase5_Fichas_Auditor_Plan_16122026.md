@@ -221,3 +221,111 @@ diario como red (5.4). Pendiente aparte (7.145): `asyncio.wait_for` aparece unas
 (`main_unified_redis.py` 19, `mcp_conversation_handler.py` 10, `mcp_personalization_engine.py` 6, `kb_contextualizer.py` 4,
 `service_factory.py` 4, `llm_intent_router.py` 3…). La mayoría está dentro de una petición (riesgo bajo). Revisar
 primero las tareas de fondo que se cancelan (temporizadores, calentamientos, sincronización de la KB).
+
+## 10. Diseño de 5.2 Extractor v2 (20/12)
+
+### 10.1 Lo que enseña el extractor v1 (06/12), puntuado otra vez el 20/12 [V]
+Evidencia: `r47_r51_06122026\r47_extractor_fichas.jsonl` (24 llamadas; 8 dieron HTTP 402 por falta de saldo).
+- El modo `json_object` no obliga a seguir la forma: en envíos, muchas respuestas daban valores sueltos, sin cita
+  (`"currency": "USD"`, `"name": "Envío estándar"`, zonas enteras).
+- **`verify_ficha` no ve esos valores**: solo comprueba las hojas con forma `{value, evidence}`, así que un dato sin
+  cita pasa con 0 problemas. Vale para fichas escritas a mano; para fichas de un modelo hace falta una comprobación
+  de forma estricta.
+- Truncamientos aceptados: `refund_processing_business_days` = `5` (entero) en lugar de `5-7` / `5 à 7`; pasa
+  porque "5" está dentro de la cita.
+- Diferencias de redacción que no son errores ("your original payment method" frente a "To your original payment
+  method").
+- El esquema del v1 no tenía `free_shipping_method` (añadido en R-62).
+
+### 10.2 Decisiones [Y 20/12]
+- Disparo: **reconciliador al final de cada ciclo de sincronización de la KB** (cada 5 min).
+- **Una sola llamada al modelo** por extracción. La estabilidad se mide en el laboratorio; en producción la
+  protección son las comprobaciones por código y la aprobación humana.
+- Producción: **5.2 y 5.3 juntas**. 5.2 se mide y se cierra en el laboratorio; va a producción con 5.3 para que una
+  página cambiada siempre tenga una vía de aprobación.
+- Modelos a comparar en el laboratorio: `google/gemini-2.5-flash` y `openai/gpt-4.1-mini`.
+
+### 10.3 Diseño
+- **A. Reconciliador.** Al terminar cada ciclo de la sincronización, para cada página de política (2 páginas × 3
+  idiomas) compara la huella de la KB (`content_hash`) con la de su ficha aprobada y la de sus propuestas. Si ninguna
+  ficha corresponde a la página actual, extrae. Un candado de PostgreSQL (`pg_try_advisory_xact_lock` por página e
+  idioma) evita extraer dos veces con varias instancias. Si una instancia se apaga a mitad, el siguiente ciclo lo
+  retoma. Una página nueva (otro idioma) sin ficha también se extrae.
+- **B. Extracción.** OpenRouter, `response_format` `json_schema` con `strict: true` y `provider.require_parameters:
+  true` (OpenRouter: el soporte va por proveedor y no todos lo cumplen al pie de la letra; hay que validar cada
+  respuesta) [V 20/12, documentación de OpenRouter]. Temperatura 0. El esquema se genera a partir de las fichas
+  actuales (una prueba garantiza que coinciden campo a campo). Los valores son siempre texto (los números también:
+  "5.99", "5-7"). `page_title`, `page_handle` y el sha256 salen de la KB, no del modelo.
+- **C. Comprobaciones por código** (todas obligatorias; si una falla, no hay propuesta y queda un log con el motivo):
+  1. forma estricta: cada dato es `{value, evidence}` o `null`; listas de objetos con esos datos; nada suelto;
+  2. la cita es literal y está dentro de UNA sola línea de la página (texto comparable de `verify_ficha`);
+  3. el valor está dentro de su cita; un valor numérico es un tramo numérico COMPLETO de la cita ("5-7", "5 à 7",
+     "12.99"; nunca "5" si la cita dice "5-7");
+  4. un sí/no solo puede ser `true` con cita;
+  5. en las listas (métodos, zonas), la cita de cada subcampo contiene el nombre del elemento (el plazo "2-3" del
+     express no puede citar la línea del estándar).
+  Regla de contexto (parte de C2), solo para cifras: la cita tiene al menos una palabra además del valor (un "5-7"
+  suelto puede salir de cualquier línea). No se aplica a textos: "A tu método de pago original" o una moneda junto a
+  su precio ("$50 USD") no tienen ese riesgo; aplicada a textos rechazaba datos correctos [V 20/12].
+  Convención de nombres del prompt: método = solo la(s) palabra(s) que lo distinguen, como en la página ("estándar",
+  no "Envío estándar"); zona = el nombre sin el paréntesis, y el texto del paréntesis va en `detail`;
+  `free_shipping_method` = la palabra que distingue al método, como en la lista. Es la forma de las fichas aprobadas.
+  Avisos que no bloquean y van en la diferencia: líneas de la página con cifras que ningún dato cita (posible dato
+  olvidado); cifras distintas entre idiomas; campos que aparecen o desaparecen respecto a la ficha aprobada.
+- **D. Resultado.** Fila `propuesta` (origen `extractor`) con la ficha, las comprobaciones, los metadatos de la
+  extracción (modelo, sha del prompt, coste, ms) y la diferencia campo a campo frente a la aprobada. Log
+  `policy_ficha_proposed id= page= lang= changed=` (lo usa 5.3). Si había una propuesta pendiente de la misma página
+  e idioma con otra huella, pasa a `sustituida`. Migración 0004: columnas `checks` y `diff` (JSONB) y un índice
+  único que impide dos propuestas para la misma (tienda, página, idioma, huella).
+- **E. Límites.** Interruptor `POLICY_EXTRACTOR_ENABLED` (apagado si falta), tope diario de extracciones, una sola
+  extracción por versión de página.
+- **F. Lo que no cambia.** El chat solo usa fichas aprobadas; hasta la aprobación, la guarda del sha256 sigue
+  cortando los datos de la página cambiada (y R-64 avisa).
+
+### 10.4 Laboratorio de 5.2 — corpus, medidas y criterios (fijados ANTES de medir)
+**Corpus** (los textos variantes y sus fichas esperadas los genera un script, de forma determinista):
+- R (reales): las 6 páginas que sirve hoy la KB. Esperado = la ficha aprobada (si el sha256 no coincide, se para).
+- V (variantes editadas, esperado = la ficha aprobada con la misma edición):
+  V1 coste estándar 5.99 → 6.99 (es); V2 quitar la zona México (es); V3 plazo express 2-3 → 3-5 (en);
+  V4 umbral de envío gratis 50 → 75 (fr); V5 método nuevo "económico: 8-10 días hábiles, $3.99 USD" (es);
+  V6 quitar la línea del tiempo de procesamiento de devoluciones (en); V7 plazo de devolución 30 → 45 días (fr);
+  V8 añadir "Aceptamos cambios de talla" (es) → `exchanges` con cita.
+- T (trampa): T1 una página de ayuda sin datos de envío → ningún dato.
+- Repetición del v1: las 16 respuestas reales del v1 se pasan por las comprobaciones (sin red).
+**Medida:** `google/gemini-2.5-flash` (razonamiento desactivado) y `openai/gpt-4.1-mini`, 3 repeticiones por caso,
+una llamada por extracción (como en producción). "Aceptado" = pasa las comprobaciones C1-C5.
+Igualdad de valores: números, sí/no y nombres de método o zona, iguales sin distinguir mayúsculas; descripciones
+libres (`refund_to`, `detail`…), una contiene a la otra sin distinguir mayúsculas.
+**Criterios por modelo:**
+- L1 (seguridad, obligatorio): 0 datos aceptados con un valor distinto del esperado, en todo el corpus.
+- L2 cobertura: al menos el 95 % de los datos esperados de R, aceptados e iguales.
+- L3 variantes: en al menos 22 de las 24 extracciones de V, la diferencia frente a la ficha base es exactamente el
+  campo editado; y en ninguna aparece otro campo cambiado a un valor incorrecto.
+- L4 trampa: T1 con 0 datos aceptados en las 3 repeticiones.
+- L5 repetición del v1: las comprobaciones rechazan todas las respuestas del v1 con valores sueltos o truncados
+  (criterio de código, independiente del modelo).
+- L6 estabilidad: en al menos 5 de las 6 páginas R, las 3 repeticiones dan la misma ficha aceptada.
+- L7 coste y tiempo: mediana ≤ 0,01 USD por extracción y p95 ≤ 20 s.
+**Elección:** el modelo que cumpla L1-L7; si cumplen los dos, el de mayor L2 y, si empatan, el más barato. Si
+ninguno cumple L1, no hay extractor en producción: se revisa el diseño.
+
+### 10.5 Cómo se aplican los criterios de 10.4 (precisiones escritas ANTES de medir, 20/12)
+Ninguna cambia un umbral; dicen cómo se cuenta lo que 10.4 ya fija.
+- **Listas:** los elementos se emparejan por nombre (regla de igualdad de nombres), no por posición. Un elemento
+  extraído sin pareja esperada es un dato distinto (L1); uno esperado sin pareja es un dato que falta (L2/L3).
+- **Números:** iguales si tienen las mismas cifras en el mismo orden ("5-7" = "5 à 7"; "5,99" = "5.99").
+- **L3:** una extracción V cuenta si está aceptada y todos sus datos son iguales al esperado (sin distintos ni
+  faltantes). Equivale a "la diferencia frente a la base es exactamente el campo editado, con el valor correcto".
+- **L4:** una extracción rechazada de T1 tiene 0 datos aceptados.
+- **L5:** ya medido sin red (10.1): 15/16 respuestas del v1 rechazadas; la única aceptada tiene los valores de la
+  ficha aprobada (no tiene valores sueltos ni truncados) → CUMPLE.
+- **L6:** "la misma ficha" = el mismo JSON (valores y citas), aceptado en las 3 repeticiones.
+- **L7:** coste = el que devuelve OpenRouter (`usage.cost`); tiempo = la llamada completa medida por el script.
+- **Llamadas sin respuesta:** un fallo de red o un 5xx tras 2 reintentos cuenta como "nada aceptado" (penaliza L2,
+  L3, L6). Un 400/401/402/403/404 (petición, clave, crédito, ningún proveedor con esquema estricto) para la medición
+  sin puntuar: el resultado sería engañoso.
+- **Guardas del paquete:** (1) cada página real debe tener el sha256 de su ficha aprobada; (2) antes de la primera
+  llamada, el esperado de cada caso debe pasar C1-C5 contra su propio texto y cambiar solo lo editado. Si falla
+  cualquiera, se para sin gastar.
+- **Herramientas:** `lab52_corpus.py` (corpus), `f52_lab_medir.py` (medición, guarda todo en jsonl),
+  `lab52_puntuar.py` (L1-L7 y elección). Prompt `PROMPT_SHA256 = 84f184b9208f…`.
