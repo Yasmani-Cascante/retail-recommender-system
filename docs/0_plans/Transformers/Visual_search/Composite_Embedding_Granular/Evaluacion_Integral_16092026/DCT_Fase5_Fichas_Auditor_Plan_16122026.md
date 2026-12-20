@@ -174,3 +174,50 @@ sustituyen `asyncio.sleep` del proceso ni pueden importar la app. Con PostgreSQL
 idénticas al JSON; 40/40 cancelaciones terminan. Prueba de la imagen: SMOKE OK.
 Lección: en Python 3.11 no confiar en `wait_for` dentro de tareas que se cancelan; usar `asyncio.timeout`. Ante un
 bloqueo, reducir hasta el caso mínimo (fichero → prueba → asyncio puro) antes de proponer hipótesis.
+
+## 9. Resultado en producción y cierre de 5.1 (20/12) [V]
+- Commits: `3623f66` (B1, base de datos), `96b5324` (B2, código), `fb5871e` (B3, configuración), `94a5ca3` (C, DCT).
+  Pruebas antes del commit: 1328 passed (lista de R-48 + 58 nuevas), 111 s.
+- Base de datos de producción (Supabase, PostgreSQL 17.6): Alembic 0002 → 0003; `policy_fichas` con 4 índices,
+  6 restricciones, RLS sin FORCE, dueño = usuario del servicio, `anon`/`authenticated` sin ningún permiso
+  (8/8 en false). Carga: 6 fichas v1 `aprobada`, 6/6 idénticas al JSON.
+- Imagen `gcr.io/retail-recommendations-449216/retail-recommender@sha256:b50a91de78de…` (commit 94a5ca3), prueba
+  dentro de la imagen SMOKE OK; revisión **`retail-recommender-00365-dk6`** con el 100 % del tráfico (vuelta atrás:
+  `00364-9dm` o `POLICY_FACTS_FROM_DB=false`).
+- D1 cumple: 65 variables normales + 10 secretas, interruptor `true`, 3Gi, `cpu-throttling=false`, `/health` 200.
+- D2 cumple: 2 instancias, 2 arranques del temporizador (300/660), 9 lecturas, todas `rows=6 valid=6`, intervalos
+  300,1–300,4 s, 0 errores / filas inválidas / caducidades.
+- D3 cumple: 42 + 42 sondas sin errores; 15/15 párrafos de política idénticos a los de 00364-9dm; notas de página
+  iguales (N4–N8, K1, K3); 0 `sin_ficha`. Latencia mediana 2298 ms antes, 2086 ms después.
+- Incidencia de medida: la primera ejecución de `f51p_5` dio D1 "NO CUMPLE" por un fallo del validador, no del
+  servicio. `Tee-Object -FilePath` de PowerShell 5.1 guarda en UTF-16 LE y el validador leía UTF-8, así que no
+  veía `SMOKE OK`. El fichero contiene `SMOKE OK` y ninguna línea `FALLO`, y `f51p_4` ya lo había comprobado con
+  `Select-String`. El criterio no se cambió: se corrigió el lector (v2, detecta el BOM) y se reevaluó la misma
+  evidencia, sin medir de nuevo (`reevaluacion_lector_corregido_20122026.txt`): D1–D3 cumplen [Y 20/12: aceptar y
+  cerrar].
+- Sondas "después" lanzadas ~45 min tras el despliegue (Yasmani despertó antes el servicio). No afecta: D2 muestra
+  el temporizador leyendo cada 300 s sin fallos durante todo ese tiempo.
+
+### 9.1 Lecciones
+- 7.144 Supabase publica el esquema `public` por su API REST y da permisos por defecto en cada tabla nueva a `anon` y
+  `authenticated`. Toda tabla con datos que el sistema afirma como verdad lleva RLS sin políticas y REVOKE desde su
+  primera migración.
+- 7.145 En Python 3.11, `asyncio.wait_for` puede tragarse una cancelación (corregido en 3.12). En tareas
+  cancelables, usar `asyncio.timeout()` y una guarda `Task.cancelling()`. Producción usa `python:3.11-slim`.
+- 7.146 Ante un bloqueo, reducir hasta el caso mínimo (lista → fichero → prueba → asyncio puro) con un límite de
+  tiempo por proceso, y comparar con y sin el cambio. No usar `Select-Object -Last` en procesos largos: oculta el
+  avance y parece un bloqueo.
+- 7.147 `Tee-Object -FilePath` (PowerShell 5.1) escribe UTF-16 LE con BOM. Quien lea esa evidencia debe detectar la
+  codificación.
+- 7.148 Pruebas: `monkeypatch.setattr(modulo.asyncio, ...)` cambia `asyncio` para todo el proceso; comparar
+  contenido (`==`) y no identidad (`is`) de objetos en caché que otras pruebas vacían; esperar condiciones de
+  forma acotada, no tiempos fijos (en Windows el reloj del bucle va a saltos de ~15 ms). En el `pytest.ini` del
+  repo, las claves escritas tras `[coverage:html]` (logs, `timeout`, `filterwarnings`) no las lee pytest: anotado
+  para después.
+
+### 9.2 Siguiente
+5.2 extractor v2, lanzado desde la sincronización de la KB cuando cambia una página (`content_hash`), con el auditor
+diario como red (5.4). Pendiente aparte (7.145): `asyncio.wait_for` aparece unas 70 veces en código activo
+(`main_unified_redis.py` 19, `mcp_conversation_handler.py` 10, `mcp_personalization_engine.py` 6, `kb_contextualizer.py` 4,
+`service_factory.py` 4, `llm_intent_router.py` 3…). La mayoría está dentro de una petición (riesgo bajo). Revisar
+primero las tareas de fondo que se cancelan (temporizadores, calentamientos, sincronización de la KB).
