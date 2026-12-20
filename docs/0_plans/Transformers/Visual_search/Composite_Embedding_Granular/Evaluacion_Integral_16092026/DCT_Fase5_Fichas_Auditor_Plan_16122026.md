@@ -353,3 +353,42 @@ con un modelo que caduca en 25 días.
 - Riesgo de producción: el chat usa `openai/gpt-4o-mini` (redactor, mensaje de la búsqueda visual) y
   `openai/gpt-4.1-mini` (reformulación KB, enrutado, clasificador de políticas). Pasa al orden de trabajo **justo
   después de 5.2 + 5.3**, con su propio banco de fidelidad y antes del 14/01/2027.
+
+### 10.7 Resultado del intento 2 y correcciones para el intento 3 (20/12, ANTES de medir otra vez)
+**Resultado del intento 2 [V]** (`f52_medicion_intento2.jsonl`, 90 llamadas, 0 errores, 0,11 USD; puntuación
+`f52_puntuacion_intento2.txt`). Con los criterios fijados, **ninguno pasa**:
+| | L1 | L2 | L3 | L4 | L6 | L7 |
+|---|---|---|---|---|---|---|
+| gemini-3.5-flash-lite | 0 ✔ | 82,7 % ✘ | 22/24 ✔ | ✔ | 2/6 ✘ | 0,0027 USD, p95 3,8 s ✔ |
+| gpt-6-luna | 0 ✔ | 88,9 % ✘ | 14/24 ✘ | ✔ | 3/6 ✘ | 0,00055 USD, p95 8,9 s ✔ |
+La seguridad se cumple: 0 datos falsos aceptados en 90 extracciones. Las 4 citas alteradas por el modelo se
+rechazaron (C2).
+**Causas [V, análisis de las respuestas]:**
+1. Gemini altera citas largas: en la línea del envío gratis (es) mete palabras en inglés ("mayores **to** $50",
+   "GRATIS** **in** compras"). C2 las rechaza y la extracción entera se pierde (2 de 3 en `R_shipping_es`, 2 de 3
+   en V5). Es lo único que le quita cobertura: sus extracciones aceptadas tienen todos los datos.
+2. Las citas válidas varían de una repetición a otra sin cambiar el dato: con o sin `**`, con o sin la marca de
+   lista ("1. ", "- "), y "Standard"/"standard". Casi todo el fallo de L6 de Gemini viene de aquí.
+3. GPT-6 Luna deja `tracking_email_with_estimated_date` en null en 16 de 24 extracciones de envíos (R y V) (todos los
+   fallos de L3). El dato está repartido en dos líneas ("recibirás un correo electrónico con:" y, en la lista,
+   "Fecha estimada de entrega") y la cita debe ser de una sola: el campo es ambiguo, no solo el modelo.
+4. Un `false` (`same_or_next_day_delivery`, cuando la página no lo dice) hizo rechazar una extracción entera (C4).
+**Correcciones [Y 20/12] (el diseño cambia; los criterios L1-L7 y su forma de contarlos NO):**
+- D1 Forma canónica por código de la ficha aceptada: cita en texto comparable (sin markdown, espacios colapsados,
+  sin la marca de lista inicial) y nombres de método en minúsculas, como en las fichas aprobadas. La cita canónica
+  sigue siendo un trozo de la línea: `verify_ficha` la acepta (comprobado con las 86 extracciones aceptadas).
+  Motivo de producción: sin esto, cada ciclo podría proponer una ficha "distinta" con los mismos datos (diferencias
+  falsas y avisos de aprobación de más). L6 se mide sobre la ficha que se propondría (la canónica).
+- D2 Prompt: la cita se copia carácter a carácter y se dice que el código la compara; usar el trozo MÁS CORTO que
+  contenga el valor y lo que significa; no mezclar palabras de las instrucciones. Si/no: null, nunca false.
+- D3 Campo del seguimiento: se aclara que vale un elemento de la lista de lo que trae el correo, y que la cita es la
+  línea que nombra la fecha estimada.
+- D4 Un `false` en un sí/no se descarta (pasa a null, con aviso) en vez de rechazar toda la extracción. Nunca se
+  guarda un false.
+Prompt nuevo `PROMPT_SHA256 = c0c29e069b88…`.
+**Estimación [H], no es medida:** pasando las respuestas del intento 2 por D1 y D4 (sin D2/D3, que cambian el
+prompt), GPT-6 Luna sube a L2 97,5 % y Gemini a L6 4/6; L3 de Luna y L2 de Gemini dependen de D2/D3. Solo cuenta
+el intento 3, con respuestas nuevas.
+**Riesgo de ajustar al corpus:** D1, D2 y D4 son generales; D3 se basa en lo visto en este corpus. La prueba fuera
+del corpus será la aprobación humana de 5.3 con páginas reales cambiadas.
+
