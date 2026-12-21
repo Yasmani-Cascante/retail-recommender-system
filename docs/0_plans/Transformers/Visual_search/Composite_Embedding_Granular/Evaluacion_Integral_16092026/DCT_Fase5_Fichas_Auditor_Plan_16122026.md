@@ -520,3 +520,60 @@ lo que cambió en la página.
 - Herramientas: `f52_lab_medir.py --borrador`, `lab52_corpus.py` (V9-V12), `lab53_puntuar.py` (B1-B6),
   `policy_extractor.py` (`anchor_draft`, `build_draft`).
 
+### 11.5 Resultado del laboratorio 5.3a (21/12) [V] — CUMPLE
+`f52_medicion_borrador1.jsonl` (commit de criterios `f14d26b`), solo `openai/gpt-6-luna-20260922`, 57 llamadas,
+0 errores, **0,025 USD**:
+| B1 | B2 | B3 | B4 | B5 | B6 |
+|---|---|---|---|---|---|
+| 0 ✔ | 18/18 ✔ | 36/36 ✔ | 0 de 3 ✔ | 12/12 ✔ | 0,00047 USD, p95 7,3 s ✔ |
+- Comprobación independiente, más estricta que B1/B3 (valores exactos, sin la regla de "uno contiene al otro"):
+  0 borradores con algún valor distinto del esperado; los 57 pasan `verify_ficha` (la guarda de 5.1).
+- Las variantes nuevas también: V10 añade solo `zones[canada]`; V12 quita solo `methods[express]` (el modelo no
+  lo mantuvo pese a que la línea del envío gratis aún dice "express"); V5 añade solo `methods[económico]`.
+- **Decisión (regla de 11.4):** las propuestas de 5.3 salen del borrador de GPT-6 Luna anclado a la ficha
+  aprobada.
+
+### 11.6 Plan de implementación de 5.3 (21/12)
+- **E1** `src/api/core/policy_extractor.py` (el del laboratorio, sin red) + pruebas con las 6 páginas reales.
+- **E2** Migración 0004: estado nuevo `fallida` (borrador que no pasó las comprobaciones: se guarda con sus errores
+  y no se reintenta para esa versión de la página); columnas `draft_meta`, `checks`, `diff`, `origin_map` (JSONB),
+  `review_token_sha256`, `review_token_expires_at`, `decided_at`, `decided_by`; índice único (tienda, página,
+  idioma, huella) para las filas del extractor: una sola extracción por versión de página, aunque haya varias
+  instancias.
+- **E3** Reconciliador (tras cada ciclo de sincronización; bloqueo consultivo), llamada al modelo, página de revisión
+  (GET) y decisiones (POST), interruptor `POLICY_DRAFTS_ENABLED` (apagado si falta) y tope diario.
+  Para la página anterior se exige que `sha256(contenido de la versión)` sea la huella de la ficha aprobada; si no
+  coincide o ya no existe, no hay ancla.
+- **E4** Alerta por email con el enlace (extractor de etiquetas), despliegue y validación de punta a punta.
+- La validación de punta a punta necesita cambiar una página de política en Shopify: se decidirá con Yasmani qué
+  cambio (sin datos falsos en textos legales públicos) antes de desplegar.
+
+### 11.7 Paquete de producción de 5.3 — criterios fijados ANTES de ejecutar (21/12)
+**Diseño final [V, laboratorio con PostgreSQL 16 real]:**
+- `policy_drafts.py`: reconciliador con su **propio temporizador** (cada 300 s, como la sincronización) en vez de
+  engancharlo dentro de la sincronización: mismo efecto (latencia ≤ 10 min), sin tocar `shopify_kb_sync.py`, y se
+  recupera solo si un ciclo falla. Lee la página de `kb_contents` (mismo texto que sirve la base de conocimiento,
+  `KBAnswer.answer = content` [V, código], sin caché ni caída a otro idioma). Bloqueo consultivo por página.
+- `policy_review_router.py`: GET/POST sin dependencias nuevas; todo el texto escapado; cabeceras `no-store`,
+  `no-referrer`, `noindex`, CSP. El servicio no tiene autenticación global por middleware [V, código]: la ruta es
+  pública y la protege el token.
+- Migración 0004 probada: subir, bajar y volver a subir; idempotente; las 6 aprobadas intactas.
+- 25 pruebas nuevas (`test_f53_policy_drafts.py`): 14 sin base de datos y 11 con PostgreSQL real (se saltan si falta
+  `F53_TEST_PG_DSN`; en el laboratorio, 25/25). Incluyen dos instancias a la vez (1 sola propuesta), token de un solo
+  uso, caducado, página cambiada otra vez (409), tope diario, sin respuesta del modelo (se reintenta) y la página de
+  revisión de punta a punta.
+**Paquete 1 (no despliega ni escribe en la base de datos):**
+- **M0** (solo lee producción): `alembic_version = 0003`; existe `policy_fichas_status_check`; filas = 6
+  `aprobada` y ninguna del extractor; las 6 páginas existen en `kb_contents` (categoría general) y su `content_hash`
+  es la huella de su ficha aprobada; existe `kb_content_versions`.
+- **S0**: sondas "antes" (las 14 de 5.1, 3 rondas) en la revisión actual.
+- **T**: lista de pruebas de 5.1 + `test_f53_policy_drafts.py` en verde; se esperan 1342 passed, 11 skipped,
+  1 deselected. Si fallan: se restaura y no hay commits.
+- Commits: B1 (migración, extractor, borradores, página de revisión, pruebas y páginas de prueba), B2
+  (`main_unified_redis.py`), B3 (`env-vars.yaml` con `POLICY_DRAFTS_ENABLED: "false"`), C (este DCT).
+**Paquete 2 (se fijará con el resultado del 1; esquema):** M1 migración 0004 en producción (6 aprobadas idénticas
+antes y después); D1 despliegue con el interruptor apagado; D2 sondas "después" iguales a las de "antes" (criterio
+D3 de 5.1); D3 la página de revisión responde 404; A1 alerta por email con el enlace (prueba con `-Probar`); E1
+encender sin reconstruir y comprobar que, sin cambios en las páginas, no hay llamadas al modelo; E2 prueba de punta a
+punta con un cambio real de una página (a decidir con Yasmani, sin datos falsos en textos legales).
+
