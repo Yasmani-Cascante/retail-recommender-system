@@ -455,3 +455,68 @@ lo que cambió en la página.
 - 7.153 Regla de parada escrita antes de medir (10.8): evita seguir ajustando el diseño al mismo corpus hasta que
   "pase".
 
+## 11. Diseño de 5.3: borrador revisado por una persona y aprobación por email (21/12)
+
+### 11.1 Decisiones [Y 21/12]
+- Las propuestas salen de un **borrador** de `openai/gpt-6-luna-20260922` (prompt `c0c29e069b88`), anclado a la
+  ficha aprobada (D6, 11.3). Antes, laboratorio 5.3a con criterios propios (11.4).
+- Enlace del email: **token de un solo uso** (aleatorio; en la base de datos solo su sha256; caduca a las 72 h;
+  aprobar o rechazar es un POST; al aprobar se vuelve a comprobar contra la página actual). Sin secreto nuevo.
+  Riesgo aceptado: el enlace viaja en un log (así funciona el email de R-64), visible para quien lea los logs.
+- La página de aprobación permite **ver y decidir** (Aprobar / Rechazar), sin editar. Para corregir: rechazar y
+  ficha a mano.
+
+### 11.2 Flujo en producción (se implementa solo si 5.3a cumple)
+1. La sincronización de la base de conocimiento guarda una página de política con otra huella → encola la
+   reconciliación de (tienda, página, idioma). Una sola instancia la hace (bloqueo consultivo de PostgreSQL).
+2. Textos: página nueva (base de conocimiento) y página anterior = la versión de `kb_content_versions` cuya huella es
+   la `source_content_sha256` de la ficha aprobada (misma función de huella [V, código]). Si ya no existe, no hay
+   ancla: todo sale del modelo (y el email lo dice).
+3. Una llamada al modelo (esquema estricto, sin temperature ni reasoning, tiempo máximo) → `build_draft` (D6 +
+   C1-C5 contra la página nueva). Rechazado → log `policy_ficha_draft_rejected` con los errores; no hay propuesta
+   (R-64 ya avisa de que la ficha quedó vieja).
+4. Aceptado → fila `propuesta` (origen `extractor`) con borrador, comprobaciones, diferencia por nombre (D7), origen
+   de cada dato (aprobado / modelo), modelo, prompt, coste; una propuesta pendiente anterior de la misma página pasa a
+   `sustituida`. Aunque los datos no cambien (cambió otra parte de la página), también es propuesta: las fichas
+   cambian solo al aprobar (sección 7).
+5. Log `policy_ficha_proposed` con id, página, idioma, número de cambios y el enlace → alerta basada en logs con
+   extractor de etiquetas → email con el enlace (la documentación de la alerta admite `${log.extracted_label.KEY}`
+   [V, documentación de Cloud Logging, 21/12]).
+6. GET de la página de revisión: valida el token y muestra qué líneas de la página cambiaron y qué datos de la ficha
+   cambian (antes, después, cita, origen), con dos formularios POST. Un GET nunca cambia nada.
+7. POST aprobar: token válido; la página actual debe tener la huella de la propuesta (si no: "la página volvió a
+   cambiar; llegará otra propuesta"); `verify_ficha` sin problemas; en una transacción, la aprobada anterior pasa a
+   `sustituida` y la propuesta a `aprobada`; el token queda usado. Las instancias la cargan en su siguiente refresco
+   (≤ 5 min, 5.1). POST rechazar: `rechazada`, token usado.
+8. Interruptor `POLICY_DRAFTS_ENABLED` (apagado si falta) y tope diario de llamadas. Migración 0004 para las
+   columnas nuevas.
+
+### 11.3 Diseño del borrador
+- **D6 Anclaje:** un dato aprobado cuya línea (en la página anterior) sigue **igual** en la página nueva se conserva
+  tal cual, con esa línea como cita. Solo los datos de líneas nuevas o cambiadas salen del modelo. En listas, por
+  subdato y emparejando por nombre; un elemento aprobado sin línea vigente ni pareja en el modelo desaparece; los
+  elementos nuevos del modelo van al final. El borrador entero pasa C1-C5 contra la página nueva.
+- **D7 Diferencia por nombre:** los elementos de lista se identifican por su nombre (`methods[express].cost`), no por
+  su posición: quitar una zona no aparece como "cambiaron todas las de después".
+- Origen de la idea: el intento 4 (10.9) mostró que lo inestable era el texto libre de líneas que no cambian. Para
+  no medir solo con lo ya visto, se añaden 4 variantes nuevas (V9-V12), escritas antes de ver respuestas sobre ellas.
+
+### 11.4 Laboratorio 5.3a — criterios fijados ANTES de medir
+- **Corpus:** las 6 páginas reales (R) + V1-V8 (10.4) + **V9** es plazo de devolución 30 → 15; **V10** en zona
+  nueva "Canada (all provinces)"; **V11** fr procesamiento "5 à 7" → "7 à 10"; **V12** en se deja de ofrecer el
+  express (se quitan sus líneas de plazo y de precio) + T1 (página de envíos es sustituida por una sin datos).
+  Ancla en todos los casos: la ficha aprobada y la página real de esa página e idioma.
+- **Medida:** solo `openai/gpt-6-luna-20260922`, 3 repeticiones (57 llamadas, unos 0,03 USD). Guardas: páginas con
+  la huella de su ficha; cada esperado pasa C1-C5, cambia solo lo editado y su borrador anclado lo reproduce.
+- **Igualdad:** la de 10.4-10.5. Llamada sin respuesta o borrador rechazado = sin borrador.
+- **B1** 0 datos de borrador distintos del esperado (incluye un dato donde se esperaba null).
+- **B2** R: 18/18 borradores aceptados e iguales a la ficha aprobada.
+- **B3** V1-V12: ≥ 33/36 borradores aceptados con todos los datos iguales al esperado.
+- **B4** T1: 3/3 sin datos aceptados.
+- **B5** V1-V12: ≥ 10/12 variantes con el mismo borrador (valores y citas) en las 3 repeticiones.
+- **B6** coste mediano ≤ 0,01 USD y p95 ≤ 20 s.
+- **Regla de parada:** si no cumple B1-B6, no hay borrador automático y 5.3 sigue con propuestas manuales (misma
+  aprobación por email; la ficha la escribe una persona).
+- Herramientas: `f52_lab_medir.py --borrador`, `lab52_corpus.py` (V9-V12), `lab53_puntuar.py` (B1-B6),
+  `policy_extractor.py` (`anchor_draft`, `build_draft`).
+
