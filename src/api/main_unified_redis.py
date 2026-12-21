@@ -2167,6 +2167,23 @@ async def lifespan(app: FastAPI):
                                     max_age_s=policy_facts_store.max_age_s())
                 except Exception as _pf_error:  # noqa: BLE001
                     logger.warning("policy_facts_db_error", stage="startup", error=type(_pf_error).__name__)
+
+                # Fase 5.3 [Y 21/12] (DCT_Fase5_Fichas_Auditor_Plan_16122026.md, seccion 11): reconciliador de
+                # BORRADORES de ficha. Cada POLICY_DRAFTS_INTERVAL_S (300 s) mira si alguna pagina de politica cambio
+                # (su huella ya no es la de la ficha aprobada); si cambio, pide un borrador anclado y deja una
+                # propuesta que se aprueba desde el enlace del email. Apagado (POLICY_DRAFTS_ENABLED falta o no es
+                # "true"): no hace nada. Nunca impide arrancar el servicio. structlog: sin %s.
+                try:
+                    from src.api.core import policy_drafts
+                    if policy_drafts.enabled():
+                        app.state.policy_drafts_task = policy_drafts.ensure_loop(
+                            lambda: getattr(app.state, "db_pool", None),
+                            policy_drafts.db_page_text(lambda: getattr(app.state, "db_pool", None)),
+                        )
+                        logger.info("policy_drafts_loop_started", interval_s=policy_drafts.interval_s(),
+                                    model=policy_drafts.model_name(), daily_cap=policy_drafts.daily_cap())
+                except Exception as _pd_error:  # noqa: BLE001
+                    logger.warning("policy_ficha_draft_error", stage="startup", error=type(_pd_error).__name__)
                 
                 # 5. Start Background Sync Job (optional)
                 if settings.KB_ENABLE_BACKGROUND_SYNC:
@@ -3380,6 +3397,11 @@ else:
 # con el router. M4 (webhooks_router) no usa FastAPI DI en el router — las
 # dependencias se resuelven lazy en ShopifyWebhookHandler vía ServiceFactory.
 app.include_router(kb_router.router, prefix="/api/v1") 
+
+# Fase 5.3: pagina de revision de propuestas de ficha (GET muestra, POST decide). Con POLICY_DRAFTS_ENABLED
+# apagado responde 404. Sin prefijo: el enlace del email es <servicio>/policy-fichas/review/<id>?t=<token>.
+from src.api.routers import policy_review_router  # noqa: E402
+app.include_router(policy_review_router.router, tags=["Policy fichas review"])
 
 app.include_router(
     health_kb_router,
