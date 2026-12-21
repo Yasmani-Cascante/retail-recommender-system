@@ -418,3 +418,40 @@ L1-L7. Si L6 vuelve a fallar, no hay extractor con este diseño: fichas a mano (
 repeticiones no genera propuestas repetidas; L6 sigue siendo el criterio porque una ficha inestable haría que la
 diferencia que ve quien aprueba dependa del azar.
 
+### 10.9 Resultado del intento 4 y cierre de 5.2 SIN extractor automático (20/12) [V]
+**Intento 4** (`f52_medicion_intento4.jsonl`, solo `openai/gpt-6-luna-20260922`, 45 llamadas, 0 errores, 0,019 USD):
+L1 0 ✔ · L2 100 % ✔ · L3 23/24 ✔ · L4 ✔ · L5 ✔ · **L6 4/6 ✘** · L7 0,00044 USD, p95 8,5 s ✔.
+- D5 funcionó: en las páginas R ya no varía ninguna cita.
+- Lo que queda es el **valor** de un texto libre, `refund_to`: "A tu método de pago original" / "tu método de pago
+  original" (es) y "original payment method" / "your original payment method" (en). Todos son correctos y literales;
+  cambia cuánto de la frase toma el modelo.
+- El único fallo de L3 (V4 r3) son 4 `detail` de zona en null: un dato que falta, no un dato falso.
+**Decisión (regla escrita en 10.8 antes de medir):** 5.2 se cierra **sin extractor automático**. Las fichas siguen
+a mano: 5.1 (base de datos, aprobadas) y R-64 (aviso cuando una página cambia y su ficha deja de valer). Ningún
+cambio en producción; el módulo del laboratorio (`policy_extractor.py`) no entra en el repo.
+**Coste total del laboratorio:** 0 + 0,11 + 0,11 + 0,02 ≈ 0,24 USD en 225 llamadas; 0 datos falsos aceptados.
+**Lo que sí queda probado y se reutiliza:**
+- Las comprobaciones C1-C5 (cita literal en una línea, tramo completo, nombre del elemento, solo true) paran todos
+  los datos alterados que produjeron los modelos (citas con palabras de otro idioma, `false`, citas de otra línea).
+- La forma canónica (D1, D5) y "false pasa a null" (D4).
+- GPT-6 Luna con el prompt `c0c29e069b88`: cobertura del 100 % en las páginas reales.
+**Idea para 5.3 [Y 20/12, a valorar]:** usar la extracción como **borrador** que revisa una persona en la página de
+aprobación, en vez de como extractor que debe ser estable por sí solo. Si se adopta, será un diseño nuevo con sus
+propios criterios, fijados antes de medir (los de 10.4 no se reutilizan a posteriori). Candidato a estudiar:
+conservar el dato aprobado cuando su línea citada sigue igual en la página nueva, para que el borrador solo cambie
+lo que cambió en la página.
+**Siguiente [Y 20/12]:** 5.3 (aprobación por email) y 5.4 (auditor). La migración de `gpt-4o-mini` y `gpt-4.1-mini`
+(apagado el 14/01/2027, 10.6) sigue pendiente con fecha límite.
+**Lecciones:**
+- 7.149 Un modelo puede desaparecer de un día para otro (gemini-2.5-flash, 404 el 20/12) y los avisos de retirada
+  llegan meses antes (OpenAI, 14/10 para el 14/01): hay que vigilar los modelos en uso, no descubrirlo al fallar.
+- 7.150 Con salida estricta, un `temperature` o `reasoning` no admitido por el modelo puede dejarlo sin proveedor
+  (`require_parameters`); en modelos que razonan, mejor los valores por defecto y medir la estabilidad.
+- 7.151 Separar la seguridad (comprobación por código contra la fuente) de la calidad (el modelo): con la primera,
+  los errores del modelo cuestan cobertura, nunca veracidad. En 4 intentos, 0 datos falsos aceptados.
+- 7.152 La estabilidad tiene dos partes: la forma (qué trozo se cita), que el código puede fijar, y el valor de los
+  textos libres, que solo controla el modelo. Para datos que deben ser estables, mejor campos de valor cerrado
+  (número, sí/no, lista de opciones) que texto libre.
+- 7.153 Regla de parada escrita antes de medir (10.8): evita seguir ajustando el diseño al mismo corpus hasta que
+  "pase".
+
