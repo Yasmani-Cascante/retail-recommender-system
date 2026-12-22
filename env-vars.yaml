@@ -171,7 +171,7 @@ POLICY_FACTS_FROM_DB: "true"
 # mira si una pagina de politica cambio; si cambio, un borrador (una llamada al modelo) queda como propuesta y el log
 # policy_ficha_proposed lleva el enlace de un solo uso que manda la alerta por email. Las fichas cambian SOLO al
 # aprobar. Vuelta atras sin reconstruir: "false" (no llama al modelo y la pagina de revision responde 404).
-POLICY_DRAFTS_ENABLED: "false"
+POLICY_DRAFTS_ENABLED: "true"
 POLICY_DRAFTS_LLM_MODEL: "openai/gpt-6-luna-20260922"
 POLICY_DRAFTS_DAILY_CAP: "20"
 POLICY_REVIEW_BASE_URL: "https://retail-recommender-178362262166.us-central1.run.app"

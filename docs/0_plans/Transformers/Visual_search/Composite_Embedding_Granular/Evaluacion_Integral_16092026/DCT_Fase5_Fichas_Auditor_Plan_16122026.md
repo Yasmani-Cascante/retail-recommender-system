@@ -577,3 +577,82 @@ D3 de 5.1); D3 la página de revisión responde 404; A1 alerta por email con el 
 encender sin reconstruir y comprobar que, sin cambios en las páginas, no hay llamadas al modelo; E2 prueba de punta a
 punta con un cambio real de una página (a decidir con Yasmani, sin datos falsos en textos legales).
 
+
+### 11.8 Resultado de los paquetes 1 y 2, la alerta y criterios del paquete 3 (21-22/12)
+**Paquete 1 (21/12) [V]:** M0 CUMPLE (0003; existe `policy_fichas_status_check`; 6 aprobadas manuales; las 6 páginas
+con huella = la de su ficha aprobada; existe `kb_content_versions`). Sondas "antes" 42/42 sin errores en
+`00365-dk6`. Pruebas: 1342 passed, 11 skipped, 1 deselected (108 s). Commits `9234179` (B1), `265d7ab` (B2),
+`05f711e` (B3), `95cce5b` (C); los ficheros del repo tienen el sha256 del paquete.
+
+**Paquete 2 (21/12) [V]:** M1 CUMPLE (0004; el CHECK admite `fallida`; 5 índices; 21 columnas; RLS sin FORCE; las 6
+aprobadas idénticas a M0). Imagen construida y probada (SMOKE OK, incluida la forma de la petición a OpenRouter con
+openai 3.16.2), desplegada como `retail-recommender-00366-l57` (14:20:57Z) con el interruptor apagado. Sondas
+"después" 42/42; validación d1-d4 CUMPLE (69 + 10 variables; interruptor `false`; 6/6 lecturas de fichas; 0 eventos de
+5.3; 15/15 párrafos idénticos; notas iguales; página de revisión 404). Mediana de latencia 2332 → 2274 ms.
+
+**Alerta por email (A1) [V]:** política `alertPolicies/3951348631835377935`, canal de email de R-64.
+- v1 (corregida antes de ejecutar): la documentación iba en un here-string con comillas dobles, que habría vaciado
+  `${log.extracted_label...}`; pasa a `@'...'@`.
+- v1 → 400 sin motivo: la v2 muestra el cuerpo del error.
+- v2 → "unsupported escape sequence": el lenguaje de los extractores no admite `\S`; la v3 usa `([^ ]+)`.
+- v3: A1 CUMPLE. La primera prueba (16:24) no llegó; la segunda (17:06) sí: la primera se escribió antes de que la
+  política recién creada estuviera activa (lección 7.133). Desde ahora la espera va dentro de los scripts.
+- **T3** (criterio fijado antes de medir: 3 emails, cada uno con su enlace): 3 entradas a 5 s (es, en, fr) a las
+  17:57:54-17:58:04 → 3 emails a las 17:59, cada uno con su enlace (`…0001…-es`, `…0002…-en`, `…0003…-fr`).
+  **CUMPLE**: un email por propuesta sirve también cuando cambian los tres idiomas a la vez.
+
+**Hallazgos al preparar el paquete 3 [V]:**
+- **Instancias:** `cpu-throttling=false` (CPU siempre, mientras vive una instancia) y `minScale=0`
+  [Y: se queda así; activarlo cuesta y aún no hay clientes reales]. Sin instancia no corren la sincronización ni el
+  reconciliador: un cambio hecho con el servicio apagado se ve cuando entra la siguiente visita. En las pruebas, el
+  script mantiene el servicio despierto con `/health` cada 60 s. Para la tienda real: sesión de R-39.
+- **R-66 (nuevo): las traducciones editadas solas no se sincronizan.** La sincronización periódica (M4) solo relee
+  una página cuando cambia su `updated_at`; la sincronización completa solo ocurre en el primer ciclo de cada
+  instancia. Editar una traducción NO cambia el `updated_at` de la página [V, Shopify: p. ej. "cómo devolver un
+  producto" página 18/01, traducción fr 14/06]. Consecuencia: si solo cambia el texto en/fr, la base de conocimiento
+  (y por tanto 5.3) no lo ve hasta que arranca otra instancia. Al guardar la página base sí se releen todas sus
+  traducciones, y la lectura no descarta las marcadas `outdated` [V, `get_page_translations`]. Para E2 basta un
+  orden fijo (en y fr primero, es al final). Corregirlo antes de la prueba en la tienda de Chile (se decide con
+  Yasmani cuándo).
+
+**Paquete 3 — encender y prueba de punta a punta con Chile. Criterios fijados ANTES de ejecutar (22/12):**
+Cambio real [Y 21-22/12]: la tienda de Chile envía a todo el país; debajo de México se añade
+`- Chile (todo el territorio)` / `- Chile (entire territory)` / `- Chili (tout le territoire)`.
+- **B4** (commit antes de desplegar): `env-vars.yaml` con `POLICY_DRAFTS_ENABLED: "true"` (única línea que cambia) y
+  este DCT; `git add` con rutas explícitas; el commit contiene esos 2 ficheros. Despliegue SOLO de configuración
+  (`--update-env-vars`, misma imagen `sha256:037e2aa6…`), con la condición previa de que la revisión servida sea
+  `00366-l57` con el 100 % del tráfico y el interruptor apagado.
+- **E1** (con el servicio despierto, a partir de 11 min tras encender; sin cambios en las páginas):
+  - e1a: revisión nueva con el 100 % del tráfico, misma imagen, `POLICY_DRAFTS_ENABLED = "true"`, 69 + 10 variables
+    y todas las demás variables (nombre y valor) y los nombres de los secretos iguales a `00366-l57`; `/health` 200.
+  - e1b: al menos un `policy_drafts_loop_started` y 0 eventos `policy_ficha_*` (sin cambios no hay llamadas al
+    modelo, ni propuestas, ni errores, ni saltos). Nota: no hay log por ciclo, así que E1 prueba la ausencia; que el
+    temporizador trabaja lo prueba E2.
+  - e1c: las fichas de 5.1 siguen funcionando: arranque del temporizador de fichas, todas las lecturas rows=6
+    valid=6, 0 errores, filas inválidas, caducidades o `policy_answer_error stage=facts_db`.
+  - e1d: `GET /policy-fichas/review/<uuid aleatorio>?t=x` → 404 con "propuesta no encontrada".
+  - e1e: sondas "encendido" (14 × 3) frente a "después" (paquete 2): los criterios a-d de d3.
+- **E2a** (el vigilante se lanza justo después de guardar es; las traducciones en y fr se guardan antes): en 12 min,
+  exactamente 3 `policy_ficha_proposed` de `policy_shipping` (es, en, fr), 0 de `policy_return`, 0
+  `policy_ficha_draft_rejected` / `_error` / `_skipped`.
+- **E2b** (Yasmani, en la página de cada email): la parte 1 solo muestra la línea de Chile añadida (nada quitado);
+  la parte 2 solo cambia la zona de Chile (origen «modelo») y todo lo demás es «aprobado»; se aprueba → "Propuesta
+  aprobada"; al volver a abrir el enlace: "ya no está pendiente (estado: aprobada)" y sin botones. Si algo no es
+  correcto: Rechazar y parar.
+- **E2c** (a partir de 330 s tras la última aprobación):
+  - base de datos: `aprobada/extractor` = 3, `aprobada/manual` = 3, `sustituida/manual` = 3, 0 `propuesta`,
+    0 `fallida`, 0 `rechazada`; las 3 aprobadas de `policy_return` idénticas a M0 (versión, huella, sha256 de la
+    ficha); las 3 de `policy_shipping` con versión M0 + 1, origen extractor y huella = la de su página; el `diff` de
+    cada una tiene exactamente 2 entradas: `zones[chile].name` null → "Chile" y `zones[chile].detail` null →
+    "todo el territorio" (en: "Chile" / "entire territory"; fr: `zones[chili]`, "Chili" / "tout le territoire");
+  - logs: 3 `policy_ficha_decided decision=aprobada`, 0 `rechazada`, 0 `policy_ficha_review_error`; las lecturas de
+    fichas posteriores rows=6 valid=6 y 0 errores;
+  - enlace ya usado: POST "aprobar" con ese token → 403 "esta propuesta ya se decidió" (el token no se imprime);
+  - chat, 3 preguntas de destino Chile (es, en, fr) × 3 rondas: en cada respuesta cuyo clasificador eligió
+    `shipping_destination`, el párrafo de política nombra Chile (fr: Chili); al menos 1 así por idioma; 0 motivos
+    `sin_ficha` o `pagina_cambiada`;
+  - sondas "final" (14 × 3) frente a "encendido": criterios a-d de d3 (el resto de la ficha de envíos no cambió).
+- **Regla de parada y vuelta atrás:** cualquier NO CUMPLE para el paquete y no se repite con otros tiempos.
+  E1 mal → `f53p_vuelta_atras.ps1 -Cambio interruptor`. Propuesta mal → Rechazar; después, quitar las líneas de
+  Chile en Shopify (la página vuelve a la huella de la ficha aprobada) y apagar el interruptor. Push solo después de
+  E2c, y lo hace Yasmani.
