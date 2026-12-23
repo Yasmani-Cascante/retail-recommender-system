@@ -740,3 +740,147 @@ Commits B1-B6 en local hasta el push (lo hace Yasmani).
 - N4 ronda 1 de las sondas "encendido" tardó 164 s (mediana 2552 ms); en esa ventana arrancaron 3 instancias.
   Para la sesión de R-39.
 - Banco de la migración de modelos: medir la frecuencia de `intent_llm_router route=failed` (11.9).
+
+## 12. R-66 + R-67: traducciones que no se sincronizan y emails perdidos (23/12)
+Decisiones [Y 23/12]: R-66 opción A con el arreglo del cursor; R-67 opción A; C para 5.4 (el auditor avisará de
+propuestas pendientes sin decidir); prueba real: quitar la línea de Chile y volver a ponerla.
+
+### 12.1 L0: consulta real de solo lectura con la API 2025-01 (CUMPLE) [V]
+`r66_0_consulta.ps1` (23/12 13:56): 15 páginas por REST; idiomas publicados en y fr; `translatableResourcesByIds`
+con `translations(locale) { key updatedAt }` responde para las 15 páginas en cada idioma (28 y 27 traducciones con
+fecha). L0c: "cómo devolver un producto", página 2026-01-18, traducción fr 2026-06-14 (editarla no movió la fecha de
+la página). Dato nuevo: al guardar la página base, Shopify marca sus traducciones `outdated` y les pone la misma
+fecha (envíos: página y en/fr a las 01:00:17Z del 23/12), así que un cambio de la base también mueve la fecha de
+las traducciones. `pages` existe en 2025-01 (informativo; no se usa).
+
+### 12.2 Diseño
+**R-66 (`shopify_kb_client.py`, `shopify_kb_sync.py`):**
+- `ShopifyKBClient.get_translation_updates(page_ids)`: por cada idioma publicado (los de `_get_shop_locales`), una
+  consulta `translatableResourcesByIds` (lotes de 100 ids `gid://shopify/Page/<id>`) con `translations(locale)
+  { key updatedAt }`; devuelve `{id de página: fecha de la traducción más reciente}`. Los errores llegan a quien
+  llama (no se tragan).
+- El ciclo incremental pasa a un método propio (`_incremental_cycle`, para poder probarlo): páginas cuya fecha REST
+  es posterior al cursor + páginas cuya traducción más reciente es posterior al cursor (sin repetir). Log nuevo
+  `kb_sync_translation_changes_detected page_ids=` y, si la consulta falla, `kb_sync_translation_check_failed`
+  (el ciclo sigue con las de la base).
+- **Cursor:** solo avanza si (a) la lectura REST devolvió páginas, (b) la consulta de traducciones respondió y
+  (c) todas las páginas cambiadas se sincronizaron sin error. Si no, `kb_sync_cursor_held reason=` y el siguiente
+  ciclo vuelve a mirar desde el mismo punto (volver a sincronizar una página igual no cambia nada: misma huella).
+  Arregla también un defecto previo: `get_pages()` devuelve `[]` si falla, y el cursor avanzaba igual.
+**R-67 (`policy_drafts.py`):**
+- La propuesta se guarda como hoy; el aviso (`policy_ficha_proposed … link=`) se escribe DESPUÉS de soltar la
+  conexión y el bloqueo de la página, con `_announce(pool, …)`: bajo un bloqueo consultivo global de transacción
+  (`pg_advisory_xact_lock`, unos milisegundos) mira la hora del último aviso (`draft_meta.notified_at`, reloj de
+  PostgreSQL `clock_timestamp()`, el mismo para todas las instancias); si pasaron 31 s o más, escribe la hora y el
+  aviso; si no, suelta el bloqueo, espera lo que falta y vuelve a intentarlo. Ninguna conexión queda ocupada
+  durante la espera (el chat usa el mismo grupo de conexiones). Con 31 s entre avisos, en ningún minuto puede haber
+  más de 2 (límite de Google: 2 incidentes nuevos por minuto). Tras 20 intentos se avisa igualmente (mejor un aviso
+  que ninguno).
+- El aviso gana el campo `notice_wait_s=` (antes de `link=`); los extractores de la alerta (`page`, `lang`,
+  `changes`, `link`) siguen funcionando. Variable `POLICY_DRAFTS_NOTICE_GAP_S` (31 por defecto; 0 en pruebas).
+
+### 12.3 Criterios del laboratorio (fijados ANTES de medir)
+- **LA1** Pruebas del código tocado: las 108 de la línea de base (sincronización por página, webhooks, logs del
+  cliente, 5.3) siguen pasando, más las nuevas; pyflakes: 0 avisos NUEVOS en los ficheros cambiados (corregido antes de medir: el cliente y la
+  sincronización ya tenían 6 y 12 avisos previos, imports sin usar; no se tocan en este cambio).
+- **LA2 R-66** (pruebas nuevas con dobles): cambio solo de traducción → se sincroniza esa página y el cursor avanza;
+  cambio de base y de traducción en la misma página → una sola sincronización; sin cambios → nada y el cursor
+  avanza; falla la consulta de traducciones → se sincronizan las de la base, el cursor NO avanza y el ciclo
+  siguiente recoge la traducción; falla una página → el cursor NO avanza y el ciclo siguiente la reintenta;
+  `get_pages()` vacío → el cursor NO avanza; `get_translation_updates`: dos idiomas, lotes de más de 100 ids, la
+  fecha más reciente entre claves e idiomas, y un error de GraphQL llega a quien llama.
+- **LA3 R-67** (PostgreSQL 16 del laboratorio): 3 propuestas en un `reconcile_all` → 3 avisos, cada uno una vez,
+  separados al menos la distancia configurada; dos "instancias" anunciando a la vez → también separados; con 0 no
+  hay espera; los 4 extractores de la alerta sacan los valores correctos de la línea nueva.
+- **Regla de parada:** si un criterio no cumple tras corregir errores de programación evidentes, se para y se
+  revisa el diseño; los criterios no se cambian.
+
+### 12.4 Resultado del laboratorio (23/12): CUMPLE [V]
+Repo de laboratorio = HEAD `baee065` (huellas de los 3 ficheros iguales a las de producción) + el cambio.
+- **LA1 CUMPLE:** 127 pruebas pasan (las 108 de la línea de base + 13 de R-66 + 6 de R-67); pyflakes: 0 avisos
+  nuevos en `shopify_kb_sync.py` y `shopify_kb_client.py` (los mismos 12 y 6 de antes) y 0 en `policy_drafts.py` y
+  en las pruebas. La batería completa no se puede ejecutar en el laboratorio (un módulo termina el proceso sin los
+  modelos entrenados): se ejecuta en la máquina de Yasmani en el paquete, como en el paquete 1 de 5.3.
+- **LA2 CUMPLE** (13 pruebas, `tests/unit/test_r66_kb_sync_translations.py`): traducción sola → se sincroniza y el
+  cursor avanza; base + traducción → una sola vez; zonas horarias (REST `-05:00` frente al cursor en UTC); sin
+  cambios; consulta de traducciones fallida → base sincronizada, cursor retenido y el ciclo siguiente recoge la
+  traducción; página con `status=error` o con excepción → cursor retenido y reintento; `skipped` no retiene;
+  `get_pages()` vacío → cursor retenido; `get_translation_updates` (2 idiomas, lotes de 100, la más reciente como
+  fecha, sin llamadas si no hay páginas, errores de GraphQL a quien llama); y el bucle `_run` real (completa y
+  después ciclos incrementales que preguntan por las traducciones).
+- **LA3 CUMPLE** (6 pruebas, `tests/unit/test_r67_notice_spacing.py`, PostgreSQL 16): 3 propuestas de Chile en un
+  ciclo → 3 avisos, uno por propuesta, separados al menos la distancia (reloj de PostgreSQL y hora del log); 3
+  "instancias" anunciando a la vez → separadas; distancia 0 → sin espera; con un grupo de UNA conexión, la conexión
+  está libre mientras el aviso espera; base de datos caída → el aviso sale igualmente; los 4 extractores de la
+  alerta leen bien la línea nueva y el enlace sigue al final.
+- **Las pruebas detectan regresiones** (mutaciones): "el cursor siempre avanza" → 4 fallos; "no mirar las
+  traducciones" → 2; "avisar sin mirar la distancia" → 3; "esperar con la conexión ocupada" → 1.
+- Corrección hecha durante el laboratorio: `sync_single_page` devuelve `skipped` para páginas sin metadatos de la
+  base de conocimiento (p. ej. "contact"); contarlo como error habría retenido el cursor para siempre. Solo cuentan
+  `status=error` y las excepciones (`partial` como antes).
+
+### 12.5 R-68: una página que vuelve a un texto que ya tuvo (23/12) [V]
+**Defecto (laboratorio, código de 5.3):** fr: poner Chili → aprobar → quitarlo → aprobar → volver a ponerlo →
+`reconcile_page` = `ya_tratada`; la ficha aprobada (sin Chili) ya no coincide con la página (con Chili) y el chat deja
+de dar los datos de esa página hasta que el texto cambie a algo nunca visto. Causa: `Q_ALREADY` y el índice
+`uq_policy_fichas_extractor_version` (0004) admitían una sola extracción por versión de página en toda la historia.
+El paso C de la prueba (volver a poner Chile) habría fallado así en producción. Decisión [Y 23/12]: incluirlo en
+este paquete.
+**Arreglo:** `Q_APPROVED` devuelve `approved_since = COALESCE(approved_at, created_at)` de la ficha aprobada;
+`Q_ALREADY` solo cuenta extracciones con `created_at > approved_since` (una propuesta pendiente, una `fallida` o una
+`rechazada` hechas DESPUÉS de la aprobación actual siguen bloqueando; las de antes no). **Alembic 0005:** se borra
+`uq_policy_fichas_extractor_version` y se crea `uq_policy_fichas_extractor_pending` (UNIQUE (store, page, lang,
+source_content_sha256) WHERE origin='extractor' AND status='propuesta'). Que dos instancias no llamen a la vez al
+modelo lo sigue garantizando el bloqueo por página. `downgrade` vuelve a 0004 solo si no hay dos extracciones de la
+misma versión; si las hay, se para con un error claro (no borra historia).
+**Laboratorio: CUMPLE.** Con el arreglo, poner → quitar → volver a poner da propuesta las 3 veces y la ficha
+aprobada coincide con la página. 5 pruebas nuevas (`test_r68_page_reverts.py`): poner-quitar-poner; una versión
+rechazada no se vuelve a proponer con la misma ficha aprobada; tras otra aprobación sí; un borrador `fallida` no se
+reintenta; el índice admite historia y una sola propuesta pendiente por versión. Mutación "sin el filtro por fecha"
+→ 2 fallos. Migración en PostgreSQL 16: 0004 → 0005 correcta; bajada con duplicados → se para con el error; sin
+duplicados → vuelve al índice de 0004; subida repetible. **Compatibilidad:** el código de 5.3 (`00369-rd9`) pasa sus
+25 pruebas con la base en 0005, así que volver atrás = solo la imagen anterior (0005 puede quedarse).
+**Total del laboratorio:** 132 pruebas pasan con PostgreSQL; sin base de datos, 29 pasan y 20 se saltan.
+
+### 12.6 Paquete de producción R-66 + R-67 + R-68: criterios (fijados ANTES de ejecutar, 23/12)
+- **T** (`r6x_1`): rama `feature/visual_search`, HEAD `baee065`; los 8 ficheros de código y pruebas y el DCT con el
+  sha256 del laboratorio; la lista de pruebas de 5.3 (26 ficheros) + las 7 de este cambio (sincronización por
+  página, webhooks, logs del cliente, `tests/integration/webhooks`, R-66, R-67, R-68) en verde: **se esperan 1440
+  passed, 20 skipped, 1 deselected** (1342 + 98; 11 + 9). Commits: D1 (R-66: cliente, sincronización, pruebas), D2
+  (R-67 + R-68: `policy_drafts.py`, 0005, pruebas), C (DCT); `git add` con rutas explícitas.
+- **M2** (`r6x_2`, escribe en la base de datos): antes: `alembic_version` 0004, índice
+  `uq_policy_fichas_extractor_version`, filas = aprobada/extractor 3, aprobada/manual 3, sustituida/manual 3 y 0
+  propuestas. Después: 0005; índices = los de antes con `uq_policy_fichas_extractor_pending` en lugar de
+  `uq_policy_fichas_extractor_version`; las mismas filas; las 6 fichas aprobadas idénticas (versión, huella, sha256
+  de la ficha).
+- **S** (`r6x_3`): imagen nueva probada dentro de sí misma antes de publicarla (SMOKE: importa los módulos; las
+  funciones nuevas existen; `notice_gap_s()` = 31 por defecto; `Q_ALREADY` con el filtro de fecha; un ciclo
+  incremental con dobles, con el stack de la imagen, sincroniza una traducción sola); despliegue por digest con el
+  mismo `env-vars.yaml` (sin variables nuevas) desde `00369-rd9`.
+- **V** (`r6x_4`, con el servicio despierto, a partir de 14 min del despliegue; corregido antes de medir: el primer
+  ciclo tras arrancar es el completo y los incrementales llegan a los 5 y 10 min de que arranca la instancia): revisión nueva con el 100 %, imagen
+  nueva, variables y secretos iguales a `00369-rd9`; logs de la revisión nueva: al menos 2
+  `shopify_translation_updates_fetched` con `pages_requested=15`, al menos 2 `kb_sync_cycle_completed`
+  incrementales con `cursor_advanced=true`, 0 `kb_sync_translation_check_failed`, 0 `kb_sync_cursor_held`, al menos
+  un `policy_drafts_loop_started`, 0 `policy_ficha_*`, fichas 6/6 y 0 errores; sondas "despues" (14 × 3) frente a
+  "final" del paquete 3b (mismo estado, con Chile): a-d (d ajustado) y `t_inicio` en las 42.
+- **Prueba real (paquete aparte, tras V):**
+  - **A (R-66):** quitar Chili SOLO en fr (Translate & Adapt). En 12 min desde que arranca el vigilante: un
+    `kb_sync_translation_changes_detected` con la página de envíos, exactamente 1 `policy_ficha_proposed` (fr,
+    `changes=2`), 0 de en/es/devoluciones, 0 rechazos/errores/saltos, 1 email. Revisión: solo desaparece la línea
+    de Chili y `zones[chili]` pasa a vacío. Aprobar.
+  - **B (R-67 con 2):** quitar Chile en en (Translate & Adapt) y después en es. Exactamente 2 propuestas (es, en),
+    separadas al menos 31 s (`notice_wait_s` > 0 en la segunda), 2 emails. Aprobar.
+  - **C (R-67 peor caso + R-68):** volver a poner Chile en en, fr y es (es al final). Exactamente 3 propuestas,
+    cada una separada al menos 31 s de la anterior, 3 emails; ninguna `ya_tratada` (R-68). Aprobar.
+  - **c4′** (tras A, B y C, a partir de 330 s de la última aprobación): 3 preguntas de Chile por el camino de
+    productos (es, en, fr × 3 rondas): en cada respuesta que trata el destino (`shipping_destination`), Chile
+    (fr: Chili) aparece exactamente donde debe: tras A, en es y en sí y en fr no; tras B, en ninguno; tras C, en los
+    tres; al menos 1 respuesta con el destino por idioma; 0 `sin_ficha` o `pagina_cambiada`.
+  - **c5′:** tras B, las 14 × 3 sondas idénticas a "encendido" del paquete 3b (estado sin Chile); tras C, idénticas
+    a "final" del paquete 3b (estado con Chile): a-d (d ajustado).
+  - Base de datos al final: por página e idioma, una sola aprobada, que coincide con su página; 0 propuestas
+    pendientes; 0 `fallida`.
+- **Regla de parada y vuelta atrás:** cualquier NO CUMPLE para el paquete. T o M2 mal → nada desplegado. V mal o
+  la prueba real mal → imagen anterior (`00369-rd9`, compatible con 0005). Push solo tras la prueba real, y lo hace
+  Yasmani.
