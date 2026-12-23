@@ -18,14 +18,22 @@ Garantias
 ---------
 - Interruptor POLICY_DRAFTS_ENABLED (apagado si falta): apagado, este modulo no hace NADA (ni lee ni llama).
 - Las fichas cambian SOLO al aprobar (seccion 7 del DCT): el reconciliador nunca toca la fila 'aprobada'.
-- Una sola extraccion por version de pagina: indice unico de 0004 + bloqueo consultivo de PostgreSQL por pagina
-  (varias instancias pueden reconciliar a la vez; solo una llama al modelo).
+- Una sola extraccion por version de pagina DESDE LA FICHA APROBADA ACTUAL: bloqueo consultivo de PostgreSQL por
+  pagina (varias instancias pueden reconciliar a la vez; solo una llama al modelo) + Q_ALREADY + indice unico de
+  0005 (una propuesta pendiente por version). R-68 (23/12/2026): las extracciones anteriores a la aprobacion actual
+  NO cuentan; asi una pagina que vuelve a un texto que ya tuvo (quitar una linea y volver a ponerla) vuelve a
+  tener propuesta. Antes se quedaba sin ella para siempre y el chat dejaba de dar sus datos.
 - Tope diario de llamadas al modelo (POLICY_DRAFTS_DAILY_CAP, 20): un bucle inesperado no puede gastar sin limite.
 - El token del enlace NUNCA se guarda: solo su sha256 (columna review_token_sha256). Caduca a las 72 h.
   Riesgo aceptado [Y 21/12]: el enlace viaja en el log policy_ficha_proposed (asi llega el email).
 - NUNCA lanza excepciones hacia quien llama; el temporizador nunca muere por un error (lo registra y sigue).
+- R-67 (23/12/2026, DCT seccion 12): una alerta basada en logs crea como maximo 2 incidentes NUEVOS por minuto, asi
+  que 3 propuestas en el mismo minuto perdian un email (paquete 3 de 5.3: llegaron 2 de 3). Ahora cada aviso espera
+  hasta que hayan pasado POLICY_DRAFTS_NOTICE_GAP_S (31) segundos desde el anterior, contando TODAS las instancias
+  (hora en draft_meta.notified_at, reloj de PostgreSQL, bajo un bloqueo consultivo global de transaccion). La espera
+  se hace sin ocupar ninguna conexion (el chat usa el mismo grupo de conexiones).
 - Logs con token fijo (contadores en Cloud Logging) y sin el texto de las paginas ni la clave del modelo:
-    policy_ficha_proposed id= page= lang= changes= anchor= link=      (propuesta nueva; lleva el enlace)
+    policy_ficha_proposed id= page= lang= changes= anchor= notice_wait_s= link=   (propuesta nueva; lleva el enlace)
     policy_ficha_draft_rejected id= page= lang= errors=                (borrador que no paso C1-C5)
     policy_ficha_draft_skipped page= lang= reason=                     (no se pudo proponer: sin aprobada, tope...)
     policy_ficha_draft_error stage= page= lang= error=                 (fallo de base de datos, modelo, tiempo)
@@ -59,10 +67,16 @@ DEFAULT_INTERVAL_S, MIN_INTERVAL_S = 300.0, 60.0
 DEFAULT_CAP = 20
 DEFAULT_TIMEOUT_S = 60.0
 TOKEN_TTL = dt.timedelta(hours=72)
+# R-67: distancia minima entre dos avisos policy_ficha_proposed (segundos). Con 31 s, en ningun minuto hay mas de 2.
+NOTICE_GAP_ENV = "POLICY_DRAFTS_NOTICE_GAP_S"
+DEFAULT_NOTICE_GAP_S = 31.0
+NOTICE_MAX_ATTEMPTS = 20          # tras 20 esperas se avisa igualmente (mejor un aviso que ninguno)
 LANGS = ("es", "en", "fr")
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 # Clave del bloqueo consultivo: un numero fijo por pagina e idioma (pg_try_advisory_lock admite bigint).
 _LOCK_BASE = 530_000_000
+# R-67: clave del bloqueo GLOBAL de los avisos (fuera del rango de las de pagina: _LOCK_BASE + [0, 2**24)).
+_NOTICE_LOCK = 529_999_999
 
 
 def enabled() -> bool:
@@ -75,6 +89,11 @@ def _env_number(name: str, default: float, minimum: float) -> float:
         return max(minimum, float(os.environ.get(name, default)))
     except (TypeError, ValueError):
         return default
+
+
+def notice_gap_s() -> float:
+    """R-67: segundos minimos entre dos avisos (31 por defecto; 0 = sin espera, para las pruebas)."""
+    return _env_number(NOTICE_GAP_ENV, DEFAULT_NOTICE_GAP_S, 0.0)
 
 
 def interval_s() -> float:
@@ -110,13 +129,16 @@ def _lock_key(page: str, lang: str) -> int:
 
 # ── Consultas ────────────────────────────────────────────────────────────────────────────────────────────────────
 Q_APPROVED = """
-    SELECT id, version, ficha, source_content_sha256 FROM policy_fichas
+    SELECT id, version, ficha, source_content_sha256, COALESCE(approved_at, created_at) AS approved_since
+    FROM policy_fichas
     WHERE store = $1 AND page = $2 AND lang = $3 AND status = 'aprobada'
 """
-# Ya hubo una extraccion para ESTA version de la pagina (propuesta, fallida, rechazada...): no se repite.
+# Ya hubo una extraccion para ESTA version de la pagina DESDE que se aprobo la ficha actual (propuesta pendiente,
+# fallida, rechazada...): no se repite. R-68: las de ANTES de esa aprobacion no cuentan ($5 = approved_since).
 Q_ALREADY = """
     SELECT 1 FROM policy_fichas
     WHERE store = $1 AND page = $2 AND lang = $3 AND origin = 'extractor' AND source_content_sha256 = $4
+      AND created_at > $5
 """
 Q_CALLS_TODAY = """
     SELECT count(*) FROM policy_fichas
@@ -133,6 +155,17 @@ Q_NEXT_VERSION = "SELECT COALESCE(MAX(version), 0) + 1 FROM policy_fichas WHERE 
 Q_SUPERSEDE_PENDING = """
     UPDATE policy_fichas SET status = 'sustituida', note = COALESCE(note || ' | ', '') || 'sustituida por ' || $4
     WHERE store = $1 AND page = $2 AND lang = $3 AND status = 'propuesta'
+"""
+# R-67: hora del ultimo aviso (de cualquier instancia) y la hora actual, las dos del reloj de PostgreSQL.
+# clock_timestamp() (no now(): now() es la hora de inicio de la transaccion).
+Q_LAST_NOTICE = """
+    SELECT max((draft_meta->>'notified_at')::timestamptz) AS last, clock_timestamp() AS now FROM policy_fichas
+    WHERE origin = 'extractor' AND draft_meta ? 'notified_at' AND created_at > now() - interval '1 day'
+"""
+Q_MARK_NOTICE = """
+    UPDATE policy_fichas
+    SET draft_meta = COALESCE(draft_meta, '{}'::jsonb) || jsonb_build_object('notified_at', clock_timestamp())
+    WHERE id = $1
 """
 Q_INSERT = """
     INSERT INTO policy_fichas (store, page, lang, version, status, origin, ficha, source_content_sha256,
@@ -206,6 +239,7 @@ async def reconcile_page(pool: Any, page_text: PageText, call: ModelCall, page: 
     'sin_aprobada', 'tope', 'bloqueada', 'sin_respuesta', 'propuesta', 'fallida', 'otra_instancia', 'error'.
     """
     store = store or store_name()
+    notices: list = []        # R-67: avisos pendientes; se escriben con la conexion ya devuelta
     try:
         text, title = await page_text(page, lang)
         if not text:
@@ -218,22 +252,26 @@ async def reconcile_page(pool: Any, page_text: PageText, call: ModelCall, page: 
                 return "sin_aprobada"
             if approved["source_content_sha256"] == new_sha:
                 return "al_dia"                      # lo normal: la pagina no cambio
-            if await conn.fetchval(Q_ALREADY, store, page, lang, new_sha):
+            if await conn.fetchval(Q_ALREADY, store, page, lang, new_sha, approved["approved_since"]):
                 return "ya_tratada"
             # Bloqueo consultivo de SESION en esta conexion: solo una instancia llama al modelo por pagina.
             if not await conn.fetchval("SELECT pg_try_advisory_lock($1)", _lock_key(page, lang)):
                 return "bloqueada"
             try:
                 # Se vuelve a mirar con el bloqueo puesto (otra instancia pudo terminar justo antes)
-                if await conn.fetchval(Q_ALREADY, store, page, lang, new_sha):
+                if await conn.fetchval(Q_ALREADY, store, page, lang, new_sha, approved["approved_since"]):
                     return "ya_tratada"
                 if await conn.fetchval(Q_CALLS_TODAY, store) >= daily_cap():
                     logger.warning("policy_ficha_draft_skipped page=%s lang=%s reason=tope_diario", page, lang)
                     return "tope"
-                return await _draft_and_store(conn, call, store, page, lang, text, title, new_sha,
-                                              approved)
+                outcome = await _draft_and_store(conn, call, store, page, lang, text, title, new_sha,
+                                                 approved, notices)
             finally:
                 await conn.fetchval("SELECT pg_advisory_unlock($1)", _lock_key(page, lang))
+        # R-67: la conexion y el bloqueo de la pagina ya estan sueltos; el aviso puede esperar sin ocupar nada
+        for notice in notices:
+            await _announce(pool, notice)
+        return outcome
     except asyncio.CancelledError:
         raise
     except Exception as error:  # noqa: BLE001
@@ -243,8 +281,14 @@ async def reconcile_page(pool: Any, page_text: PageText, call: ModelCall, page: 
 
 
 async def _draft_and_store(conn: Any, call: ModelCall, store: str, page: str, lang: str, text: str,
-                           title: Optional[str], new_sha: str, approved: Any) -> str:
-    """Pide el borrador, lo ancla, lo comprueba y guarda la fila (propuesta o fallida)."""
+                           title: Optional[str], new_sha: str, approved: Any,
+                           notices: Optional[list] = None) -> str:
+    """
+    Pide el borrador, lo ancla, lo comprueba y guarda la fila (propuesta o fallida).
+    R-67: el aviso de una propuesta NO se escribe aqui (esta conexion tiene puesto el bloqueo de la pagina): se anade
+    a `notices` y reconcile_page() lo escribe con _announce() despues de soltar la conexion. Sin lista (uso directo),
+    se escribe al momento como antes.
+    """
     approved_ficha = _parse_json(approved["ficha"])
     approved_core = {k: approved_ficha.get(k) for k in px.FIELD_SPECS[page]}
     # Version anterior de la pagina (el ancla). Solo vale si su sha es el de la ficha aprobada.
@@ -292,9 +336,12 @@ async def _draft_and_store(conn: Any, call: ModelCall, store: str, page: str, la
             if "Unique" in type(error).__name__:
                 return "otra_instancia"
             raise
-        link = _review_link(row_id, token)
-        logger.warning("policy_ficha_proposed id=%s page=%s lang=%s changes=%d anchor=%s link=%s", row_id, page,
-                       lang, len(diff), meta["anchor"], link)
+        notice = {"id": row_id, "page": page, "lang": lang, "changes": len(diff), "anchor": meta["anchor"],
+                  "link": _review_link(row_id, token)}
+        if notices is None:
+            _log_proposed(notice, 0.0)
+        else:
+            notices.append(notice)
         return "propuesta"
     # Borrador que no paso las comprobaciones: se guarda como 'fallida' (con sus errores) para no repetirlo
     try:
@@ -309,6 +356,57 @@ async def _draft_and_store(conn: Any, call: ModelCall, store: str, page: str, la
     logger.warning("policy_ficha_draft_rejected id=%s page=%s lang=%s errors=%d", row_id, page, lang,
                    len(result.errors))
     return "fallida"
+
+
+def _log_proposed(notice: Dict[str, Any], waited_s: float) -> None:
+    """El aviso que lee la alerta de email (extractores page, lang, changes y link: no cambiar sus nombres)."""
+    logger.warning("policy_ficha_proposed id=%s page=%s lang=%s changes=%d anchor=%s notice_wait_s=%d link=%s",
+                   notice["id"], notice["page"], notice["lang"], notice["changes"], notice["anchor"],
+                   int(round(waited_s)), notice["link"])
+
+
+async def _announce(pool: Any, notice: Dict[str, Any]) -> float:
+    """
+    R-67: escribe el aviso de una propuesta cuando hayan pasado notice_gap_s() segundos desde el ULTIMO aviso de
+    cualquier instancia. Devuelve los segundos esperados.
+
+    Cada intento: transaccion corta con pg_advisory_xact_lock (global; se suelta al terminar la transaccion) ->
+    lee la hora del ultimo aviso y la hora actual (reloj de PostgreSQL, el mismo para todas las instancias) ->
+    si ya paso la distancia, marca draft_meta.notified_at y escribe el aviso; si no, termina la transaccion
+    (soltando conexion y bloqueo) y espera lo que falta. Asi dos instancias nunca avisan a menos de la distancia
+    y ninguna conexion queda ocupada mientras se espera.
+
+    Nunca lanza (salvo la cancelacion): ante un error de base de datos escribe el aviso igualmente (mejor un aviso
+    que ninguno) y lo registra; tras NOTICE_MAX_ATTEMPTS esperas, tambien.
+    """
+    gap = notice_gap_s()
+    waited = 0.0
+    for _attempt in range(NOTICE_MAX_ATTEMPTS):
+        remaining = 0.0
+        try:
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    await conn.execute("SELECT pg_advisory_xact_lock($1)", _NOTICE_LOCK)
+                    row = await conn.fetchrow(Q_LAST_NOTICE)
+                    since = (row["now"] - row["last"]).total_seconds() if row and row["last"] else None
+                    if gap <= 0 or since is None or since >= gap:
+                        await conn.execute(Q_MARK_NOTICE, notice["id"])
+                        _log_proposed(notice, waited)
+                        return waited
+                    remaining = gap - since
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001 -- nunca se pierde el aviso por un fallo de base de datos
+            logger.warning("policy_ficha_draft_error stage=notice page=%s lang=%s error=%s", notice["page"],
+                           notice["lang"], type(error).__name__)
+            _log_proposed(notice, waited)
+            return waited
+        await asyncio.sleep(remaining)
+        waited += remaining
+    logger.warning("policy_ficha_draft_error stage=notice page=%s lang=%s error=demasiadas_esperas",
+                   notice["page"], notice["lang"])
+    _log_proposed(notice, waited)
+    return waited
 
 
 def _review_link(row_id: Any, token: str) -> str:

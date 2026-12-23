@@ -154,6 +154,12 @@ class FakeModel:
             {"model": "falso", "cost": 0.0005}
 
 
+@pytest.fixture(autouse=True)
+def _sin_espera_entre_avisos(monkeypatch):
+    """R-67: en estas pruebas los avisos no esperan (la espera entre avisos se prueba en test_r67_notice_spacing)."""
+    monkeypatch.setenv(pd.NOTICE_GAP_ENV, "0")
+
+
 @pytest.fixture
 async def pool():
     import asyncpg
