@@ -2041,99 +2041,10 @@ class KBBackgroundSyncJob:
                     )
 
                 else:
-                    # ── POLLING INCREMENTAL (ciclos 2+) ─────────────────────
-                    logger.info(
-                        "kb_sync_cycle_started",
-                        cycle=self._total_cycles,
-                        mode="incremental",
-                        since=self._last_sync_at.isoformat(),
-                    )
-                    self._incremental_cycles += 1
-
-                    # Paso 1: Obtener lista de páginas (sin body_html para ser liviano)
-                    all_pages_raw = await self.sync_service.shopify.get_pages()
-
-                    # Paso 2: Filtrar las modificadas desde el último sync
-                    # updated_at viene como string ISO de Shopify: "2026-02-27T18:00:00-05:00"
-                    changed_pages = []
-                    for page_data in all_pages_raw:
-                        updated_at_str = page_data.get("updated_at")
-                        if not updated_at_str:
-                            continue
-                        try:
-                            # Parsear timestamp de Shopify (puede tener offset de zona horaria)
-                            # Normalizamos a UTC para comparación consistente
-                            from datetime import timezone
-                            updated_at = datetime.fromisoformat(
-                                updated_at_str.replace("Z", "+00:00")
-                            ).astimezone(timezone.utc).replace(tzinfo=None)
-
-                            if updated_at > self._last_sync_at:
-                                changed_pages.append(page_data)
-                        except (ValueError, TypeError) as e:
-                            # No bloquear el ciclo por un timestamp malformado
-                            logger.warning(
-                                "kb_sync_timestamp_parse_error",
-                                page_id=page_data.get("id"),
-                                updated_at_str=updated_at_str,
-                                error=str(e),
-                            )
-                            continue
-
-                    pages_synced = 0
-                    errors = 0
-
-                    if not changed_pages:
-                        # Sin cambios: ciclo sin trabajo (el más común en producción)
-                        logger.info(
-                            "kb_sync_cycle_no_changes",
-                            cycle=self._total_cycles,
-                            total_pages_checked=len(all_pages_raw),
-                            since=self._last_sync_at.isoformat(),
-                        )
-                    else:
-                        logger.info(
-                            "kb_sync_incremental_changes_detected",
-                            changed_pages=len(changed_pages),
-                            total_pages_checked=len(all_pages_raw),
-                            page_ids=[p.get("id") for p in changed_pages],
-                        )
-
-                        # Paso 3: Sincronizar cada página modificada
-                        for page_data in changed_pages:
-                            page_id = page_data.get("id")
-                            if not page_id:
-                                continue
-                            try:
-                                result = await self.sync_service.sync_single_page(page_id)
-                                if result["status"] in ("synced", "partial"):
-                                    pages_synced += 1
-                            except Exception as e:
-                                logger.error(
-                                    "kb_sync_incremental_page_error",
-                                    page_id=page_id,
-                                    error=str(e),
-                                    error_type=type(e).__name__,
-                                )
-                                errors += 1
-
-                    self._pages_synced_total += pages_synced
-
-                    # Avanzar el cursor solo si el ciclo terminó sin error crítico
-                    self._last_sync_at = cycle_start
-
-                    duration = (datetime.utcnow() - cycle_start).total_seconds()
-                    logger.info(
-                        "kb_sync_cycle_completed",
-                        cycle=self._total_cycles,
-                        mode="incremental",
-                        pages_checked=len(all_pages_raw),
-                        pages_changed=len(changed_pages),
-                        pages_synced=pages_synced,
-                        errors=errors,
-                        duration_seconds=round(duration, 1),
-                        total_pages_synced_all_time=self._pages_synced_total,
-                    )
+                    # ── POLLING INCREMENTAL (ciclos 2+) ─────────────────────────────────────────────
+                    # R-66 (23/12/2026): el ciclo incremental vive en _incremental_cycle() (se puede probar
+                    # solo) y mira tambien la fecha de las traducciones; el cursor solo avanza si todo fue bien.
+                    await self._incremental_cycle(cycle_start)
 
             except Exception as e:
                 # Error inesperado: no avanzar self._last_sync_at para que
@@ -2149,3 +2060,174 @@ class KBBackgroundSyncJob:
 
             # Dormir hasta el siguiente ciclo
             await asyncio.sleep(self.interval_minutes * 60)
+
+    @staticmethod
+    def _parse_shopify_time(raw: Any) -> Optional[datetime]:
+        """
+        Fecha de Shopify (REST "2026-01-18T12:13:31-05:00" o GraphQL "2026-06-14T19:50:00Z") como UTC sin zona,
+        igual que self._last_sync_at (datetime.utcnow()). None si no se entiende.
+        """
+        from datetime import timezone
+        try:
+            return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).astimezone(timezone.utc).replace(tzinfo=None)
+        except (ValueError, TypeError):
+            return None
+
+    async def _incremental_cycle(self, cycle_start: datetime) -> Dict[str, Any]:
+        """
+        Un ciclo incremental (M4) con R-66 (23/12/2026, DCT_Fase5_Fichas_Auditor_Plan_16122026.md, seccion 12).
+
+        Paginas a sincronizar = las que cambiaron desde el cursor (self._last_sync_at) por CUALQUIERA de dos vias:
+          1. la pagina base: updated_at de get_pages() (REST), como en M4;
+          2. una traduccion: get_translation_updates() (GraphQL). Editar una traduccion en Shopify NO mueve el
+             updated_at de la pagina (L0: "como devolver un producto", pagina 18/01, traduccion fr 14/06); antes,
+             ese cambio solo se veia al arrancar otra instancia (sincronizacion completa del primer ciclo).
+        sync_single_page() ya relee la pagina con TODAS sus traducciones, asi que basta con anadir su id.
+
+        CURSOR (arreglo de la marca): solo avanza si
+          (a) get_pages() devolvio paginas (devuelve [] cuando falla; antes el cursor avanzaba igual),
+          (b) la consulta de traducciones respondio, y
+          (c) todas las paginas cambiadas se sincronizaron sin error.
+        Si no, se queda donde estaba (log kb_sync_cursor_held) y el ciclo siguiente vuelve a mirar desde el mismo
+        punto. Volver a sincronizar una pagina que no cambio no hace nada (misma huella: no se escribe).
+
+        Returns:
+            Resumen del ciclo (para las pruebas): paginas cambiadas por cada via, sincronizadas, errores y cursor.
+        """
+        logger.info(
+            "kb_sync_cycle_started",
+            cycle=self._total_cycles,
+            mode="incremental",
+            since=self._last_sync_at.isoformat(),
+        )
+        self._incremental_cycles += 1
+
+        # ── 1. Paginas base (REST): id -> datos, y las cambiadas desde el cursor ───────────────────────
+        all_pages_raw = await self.sync_service.shopify.get_pages()
+        page_ids: List[int] = []
+        changed_base: List[int] = []
+        for page_data in all_pages_raw:
+            page_id = page_data.get("id")
+            if not page_id:
+                continue
+            page_ids.append(page_id)
+            updated_at_str = page_data.get("updated_at")
+            if not updated_at_str:
+                continue
+            updated_at = self._parse_shopify_time(updated_at_str)
+            if updated_at is None:
+                logger.warning(
+                    "kb_sync_timestamp_parse_error",
+                    page_id=page_id,
+                    updated_at_str=updated_at_str,
+                )
+                continue
+            if updated_at > self._last_sync_at:
+                changed_base.append(page_id)
+
+        # ── 2. Traducciones (GraphQL, R-66): paginas con una traduccion posterior al cursor ────────────
+        changed_translations: List[int] = []
+        translation_check_ok = True
+        if page_ids:
+            try:
+                latest = await self.sync_service.shopify.get_translation_updates(page_ids)
+                for page_id in page_ids:
+                    moment = self._parse_shopify_time(latest.get(page_id)) if latest.get(page_id) else None
+                    if moment is not None and moment > self._last_sync_at and page_id not in changed_base:
+                        changed_translations.append(page_id)
+            except Exception as e:
+                # No se sabe si hubo traducciones nuevas: se sigue con las de la base y el cursor NO avanza
+                translation_check_ok = False
+                logger.warning(
+                    "kb_sync_translation_check_failed",
+                    error=str(e)[:200],
+                    error_type=type(e).__name__,
+                    note="se sincronizan las paginas de la base; el cursor no avanza",
+                )
+        if changed_translations:
+            logger.info(
+                "kb_sync_translation_changes_detected",
+                page_ids=changed_translations,
+                since=self._last_sync_at.isoformat(),
+            )
+
+        # ── 3. Sincronizar (base primero, despues las de traducciones; sin repetir) ────────────────────
+        changed = changed_base + changed_translations
+        pages_synced = 0
+        errors = 0
+        if not changed:
+            logger.info(
+                "kb_sync_cycle_no_changes",
+                cycle=self._total_cycles,
+                total_pages_checked=len(all_pages_raw),
+                since=self._last_sync_at.isoformat(),
+            )
+        else:
+            logger.info(
+                "kb_sync_incremental_changes_detected",
+                changed_pages=len(changed),
+                total_pages_checked=len(all_pages_raw),
+                page_ids=changed,
+            )
+            for page_id in changed:
+                try:
+                    result = await self.sync_service.sync_single_page(page_id)
+                    status = result.get("status")
+                    if status in ("synced", "partial"):
+                        pages_synced += 1
+                    elif status == "error":
+                        # Fallaron todos los idiomas de la pagina: el cursor no avanza (se reintenta).
+                        # "skipped" (pagina sin metadatos de la KB, p. ej. "contact") es normal y no cuenta;
+                        # "partial" se trata como hasta ahora (sincronizada).
+                        errors += 1
+                except Exception as e:
+                    logger.error(
+                        "kb_sync_incremental_page_error",
+                        page_id=page_id,
+                        error=str(e),
+                        error_type=type(e).__name__,
+                    )
+                    errors += 1
+        self._pages_synced_total += pages_synced
+
+        # ── 4. Cursor: solo avanza si todo fue bien ─────────────────────────────────────────────────────
+        hold_reasons = []
+        if not all_pages_raw:
+            hold_reasons.append("sin_paginas")          # get_pages() devuelve [] cuando falla
+        if not translation_check_ok:
+            hold_reasons.append("traducciones_sin_respuesta")
+        if errors:
+            hold_reasons.append("paginas_con_error")
+        cursor_advanced = not hold_reasons
+        if cursor_advanced:
+            self._last_sync_at = cycle_start
+        else:
+            logger.warning(
+                "kb_sync_cursor_held",
+                reason=",".join(hold_reasons),
+                since=self._last_sync_at.isoformat(),
+                errors=errors,
+            )
+
+        duration = (datetime.utcnow() - cycle_start).total_seconds()
+        logger.info(
+            "kb_sync_cycle_completed",
+            cycle=self._total_cycles,
+            mode="incremental",
+            pages_checked=len(all_pages_raw),
+            pages_changed=len(changed),
+            translations_changed=len(changed_translations),
+            pages_synced=pages_synced,
+            errors=errors,
+            cursor_advanced=cursor_advanced,
+            duration_seconds=round(duration, 1),
+            total_pages_synced_all_time=self._pages_synced_total,
+        )
+        return {
+            "changed_base": changed_base,
+            "changed_translations": changed_translations,
+            "pages_synced": pages_synced,
+            "errors": errors,
+            "translation_check_ok": translation_check_ok,
+            "cursor_advanced": cursor_advanced,
+        }

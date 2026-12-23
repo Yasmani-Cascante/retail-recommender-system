@@ -892,6 +892,76 @@ class ShopifyKBClient(ShopifyIntegration):
         _primary_locale, translation_locales = await self._get_shop_locales()
         return list(translation_locales)
 
+    # GraphQL de R-66: la fecha de cada traduccion de un lote de paginas, un idioma por consulta.
+    # translatableResourcesByIds y el id gid://shopify/Page/<id> son los que ya usa get_page_translations() en
+    # produccion con la API 2025-01; L0 (23/12/2026) comprobo con la API real que updatedAt viene relleno.
+    _TRANSLATION_UPDATES_QUERY = """
+    query getTranslationUpdates($ids: [ID!]!, $locale: String!) {
+      translatableResourcesByIds(first: 100, resourceIds: $ids) {
+        nodes { resourceId translations(locale: $locale) { key updatedAt } }
+      }
+    }
+    """
+    _TRANSLATION_BATCH = 100   # maximo de ids por consulta (first: 100)
+
+    async def get_translation_updates(self, page_ids: List[int]) -> Dict[int, str]:
+        """
+        R-66 (23/12/2026): fecha de la traduccion MAS RECIENTE de cada pagina, en los idiomas publicados.
+
+        Por que: la sincronizacion incremental (M4) solo miraba el updated_at de la pagina, y editar una traduccion
+        en Shopify (Translate & Adapt) NO cambia esa fecha. Con esto el ciclo incremental tambien ve una traduccion
+        editada sola. (Al guardar la pagina base, Shopify mueve tambien la fecha de sus traducciones: L0.)
+
+        Coste: una consulta por idioma publicado y por cada 100 paginas (hoy: 2 consultas por ciclo).
+
+        Args:
+            page_ids: ids numericos de las paginas (los de get_pages()).
+        Returns:
+            {id de pagina: fecha ISO de su traduccion mas reciente}. Una pagina sin traducciones no aparece.
+        Raises:
+            Cualquier error de red o de GraphQL llega a quien llama (NO se traga): el ciclo de sincronizacion
+            decide (sigue con las paginas de la base y no avanza el cursor). Asi "sin cambios" y "no he podido
+            saberlo" no se confunden, como en get_translation_locales().
+        """
+        if not page_ids:
+            return {}
+        _primary_locale, translation_locales = await self._get_shop_locales()
+        ids = [f"gid://shopify/Page/{int(page_id)}" for page_id in page_ids]
+        latest: Dict[int, str] = {}
+        latest_moment: Dict[int, datetime] = {}
+        for locale in translation_locales:
+            for start in range(0, len(ids), self._TRANSLATION_BATCH):
+                data = await self._graphql_query_with_retry(
+                    self._TRANSLATION_UPDATES_QUERY,
+                    {"ids": ids[start:start + self._TRANSLATION_BATCH], "locale": locale},
+                )
+                nodes = (data.get("translatableResourcesByIds") or {}).get("nodes") or []
+                for node in nodes:
+                    resource_id = str((node or {}).get("resourceId") or "")
+                    try:
+                        page_id = int(resource_id.rsplit("/", 1)[-1])
+                    except ValueError:
+                        continue                      # id con otro formato: no es una pagina
+                    for translation in (node.get("translations") or []):
+                        raw = (translation or {}).get("updatedAt")
+                        if not raw:
+                            continue
+                        try:
+                            # Se compara como fecha (no como texto): "...Z" y "...+00:00" son la misma hora
+                            moment = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+                        except ValueError:
+                            continue
+                        if page_id not in latest_moment or moment > latest_moment[page_id]:
+                            latest_moment[page_id] = moment
+                            latest[page_id] = str(raw)
+        logger.info(
+            "shopify_translation_updates_fetched",
+            pages_requested=len(ids),
+            locales=list(translation_locales),
+            pages_with_translations=len(latest),
+        )
+        return latest
+
     async def _get_shop_locales(self) -> Tuple[str, List[str]]:
         """
         Get shop locales with 1-hour in-memory cache.
