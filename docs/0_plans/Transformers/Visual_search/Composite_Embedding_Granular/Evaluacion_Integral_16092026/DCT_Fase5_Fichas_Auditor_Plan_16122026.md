@@ -694,3 +694,49 @@ la revisión encendida, que no existe antes del encendido). El `gcloud` falso de
 con el interruptor apagado y la misma imagen; encender de nuevo solo con `--update-env-vars`. Evidencia en
 `f53_despliegue_21122026\intento2` (la de referencia del paquete 2 y M0 se leen de la carpeta de arriba). Criterios:
 los de 11.8 con el d ajustado de esta sección. Misma regla de parada.
+
+### 11.10 Paquete 3b (intento 2): resultado y cierre de 5.3 con una desviación documentada (23/12)
+**B5** `ae483cd` (DCT 11.9) y encendido en `retail-recommender-00369-rd9` (23/12 00:30:28Z), misma imagen.
+- **E1 CUMPLE [V]:** e1a (solo cambia `POLICY_DRAFTS_ENABLED`, 69 + 10, 100 % del tráfico), e1b (3
+  `policy_drafts_loop_started`, 0 eventos `policy_ficha_*`), e1c (8 lecturas 6/6, 0 errores), e1d (404), e1e
+  (42 + 42, 12/12 párrafos idénticos, notas iguales, 0 atribuidas al enrutador, 42/42 con `t_inicio`).
+- **Cambio en Shopify [Y 23/12]:** Chile añadido en en, fr y es (es al final, por R-66), en la vista HTML.
+- **E2a CUMPLE [V]:** 3 `policy_ficha_proposed` de `policy_shipping` (es 01:07:18Z, en 01:07:27Z, fr 01:07:33Z),
+  cada una `changes=2 anchor=pagina_anterior`; la última a los 321 s del inicio del vigilante; 0 de devoluciones,
+  0 rechazos, errores o saltos.
+- **E2b [Y, comprobado a mano]:** las 3 páginas muestran solo la línea de Chile añadida y solo `zones[chile]`
+  (fr `zones[chili]`) `.name` y `.detail` con origen «modelo»; aprobadas; al reabrir, "ya no está pendiente". La
+  cabecera dice "Propuesta de ficha: Envíos (<idioma>), versión 2" (nombre corto de la página): la lista de
+  comprobación decía por error el título de la página.
+- **Solo llegaron 2 emails (es, en) → R-67.** El de fr se perdió: las 3 propuestas cayeron en el mismo minuto y
+  una alerta basada en logs crea como máximo 2 incidentes nuevos por minuto cuando extrae etiquetas [Google,
+  "Troubleshoot log-based alerting policies"]. T3 pasó por casualidad: sus entradas (17:57:54, 17:57:59, 17:58:04)
+  cayeron en dos minutos distintos. El enlace de fr se sacó de los logs. Lección: una prueba de límites de
+  frecuencia debe fijar a propósito el peor caso (todos los eventos al principio del mismo minuto).
+- **E2c [V]:** c1 CUMPLE (filas aprobada/extractor 3, aprobada/manual 3, sustituida/manual 3; devoluciones
+  idénticas a M0; envíos versión 2, origen extractor, huella = la de su página; cada `diff` exactamente
+  `zones[chile|chili].name` y `.detail`), c2 CUMPLE (3 aprobadas, 0 rechazadas, 0 errores de revisión, lecturas
+  6/6 tras la última aprobación), c3 CUMPLE (enlace usado → 403). **c4 y c5 NO CUMPLE → E2c NO CUMPLE.**
+  - **c5, error de criterio (mío):** los 6 "párrafos distintos" son N2 (fr) y K2 (es), que tratan el destino
+    (`shipping_destination`): su única diferencia es la zona nueva (`…, América Latina (consultar
+    disponibilidad) y Chile (todo el territorio).` / `… et Chili (tout le territoire).`). Es justo la prueba de
+    que el chat usa la ficha aprobada. 11.8 decía, sin comprobarlo, que ninguna sonda trataba el destino.
+  - **c4, error de criterio (mío):** las 3 preguntas de Chile iban por el camino "página", que no da párrafo de
+    política (la respuesta es el texto de la página). Las 9 respuestas contienen la línea de Chile (es, en,
+    fr × 3), pero eso prueba la sincronización; la ficha la prueba c5.
+  - Lección: antes de fijar un criterio de "nada cambia", listar qué salidas deben cambiar con el cambio probado.
+- **Decisión [Y 23/12]:** cerrar E2c con esta desviación documentada, sin volver a medir, y mantener el
+  interruptor encendido (la regla de parada solo prevé vuelta atrás si E1 falla o si una propuesta es incorrecta;
+  ninguna de las dos ocurrió). Con un email perdido el sistema falla cerrado: hasta aprobar, el chat no da datos
+  de esa página.
+
+**Estado al cerrar 5.3:** producción `retail-recommender-00369-rd9`, imagen `sha256:037e2aa6…`, interruptor
+encendido; fichas: envíos es/en/fr versión 2 (extractor, con Chile), devoluciones es/en/fr versión 1 (manual).
+Commits B1-B6 en local hasta el push (lo hace Yasmani).
+
+**Pendientes que salen de 5.3:**
+- **R-66 + R-67 [Y 23/12: juntos, en su propio laboratorio y paquete, antes de 5.4]:** que la sincronización vea
+  una traducción editada sola, y que no se pierda ningún email cuando hay varias propuestas en el mismo minuto.
+- N4 ronda 1 de las sondas "encendido" tardó 164 s (mediana 2552 ms); en esa ventana arrancaron 3 instancias.
+  Para la sesión de R-39.
+- Banco de la migración de modelos: medir la frecuencia de `intent_llm_router route=failed` (11.9).
