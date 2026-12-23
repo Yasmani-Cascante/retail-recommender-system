@@ -656,3 +656,41 @@ Cambio real [Y 21-22/12]: la tienda de Chile envía a todo el país; debajo de M
   E1 mal → `f53p_vuelta_atras.ps1 -Cambio interruptor`. Propuesta mal → Rechazar; después, quitar las líneas de
   Chile en Shopify (la página vuelve a la huella de la ficha aprobada) y apagar el interruptor. Push solo después de
   E2c, y lo hace Yasmani.
+
+### 11.9 Paquete 3, intento 1: E1 NO CUMPLE por un fallo del enrutador; criterio d ajustado e intento 2 (23/12)
+**Intento 1 [V]:** B4 `cb459fc` (commit antes de desplegar); encendido en `00367-j99` (22/12 23:22:53Z), misma imagen.
+E1: e1a-e1d CUMPLE (servicio; `policy_drafts_loop_started` y 0 eventos `policy_ficha_*`; fichas 3 lecturas 6/6;
+página de revisión 404). e1e: a-c CUMPLE (42 + 42 sin errores; 11/11 párrafos idénticos), **d NO CUMPLE**: N6
+("me llegó el jersey y me queda grande, ¿lo puedo cambiar por una M?") ronda 2 sin la nota `exchanges`, en
+`kb:product_sizing` y en 5161 ms (las otras 2 rondas y las 6 de "antes"/"después": `kb:policy_return` con la nota,
+1,4-1,8 s). **E1 NO CUMPLE.** Regla de parada aplicada: `f53p_vuelta_atras.ps1 -Cambio interruptor` → `00368-wbs`,
+interruptor apagado, 100 % del tráfico. El commit B4 (`"true"`) queda en local, sin push.
+
+**Causa [V, logs de `00367-j99`]:** `23:24:22.87Z intent_llm_router route=failed label=- ms=3001 model=-
+error=TimeoutError query_chars=66 trigger=t5p before=kb:product_sizing` (N6 tiene 66 caracteres; sus rondas 1 y 3:
+`route=topic label=account_modifications` → `moment=return_exchange page=policy_return`). Al agotarse los 3 s del
+enrutador (`INTENT_ROUTER_TIMEOUT_S`, modelo `openai/gpt-4.1-mini`) se usa la regla y la pregunta se queda en tallas.
+No depende de 5.3: el reconciliador no hizo ninguna llamada y la del enrutador va a OpenRouter. En esa ventana (sondas
+"encendido", 23:23:32-23:25:17Z): 1 `route=failed` de 33 decisiones del enrutador.
+- **Hallazgo (para la migración de modelos):** cuando el enrutador agota su tiempo, una pregunta de cambio recibe la
+  respuesta de tallas sin la política de cambios. Medir la frecuencia de `route=failed` en el banco de la migración.
+
+**Criterio d ajustado [Y 23/12], fijado ANTES del intento 2 (vale para e1e y para c5 de E2c):** las notas de página
+deben ser iguales en todas las respuestas, SALVO las que los logs atribuyen a un fallo del enrutador en esa misma
+petición: un evento `intent_llm_router route=failed` con `query_chars` = longitud de la pregunta y hora dentro de
+[`t_inicio` − 0,5 s, `t_inicio` + ms + 1 s]. Esas respuestas se muestran aparte y no cuentan; como mucho 3 por fase
+de 42 (si hay más, la medición no vale: NO CUMPLE). Las sondas guardan ahora `t_inicio` (hora UTC de inicio) y E1
+exige que lo lleven las 42. Es un cambio de criterio hecho después de ver un fallo: se acepta porque la causa es
+externa, está demostrada en los logs y se identifica petición a petición; el intento 1 sigue contando como NO CUMPLE.
+Comprobación del criterio con los datos reales del intento 1 (`t_inicio` aproximada): N6 r2 queda atribuida y d
+cumple; si el `route=failed` es de otra longitud de pregunta, d no cumple.
+
+**Fallo de los scripts encontrado antes de E2 [V]:** PowerShell 5.1 quita las comillas dobles internas al pasar un
+argumento a `gcloud`; `timestamp>="..."` llega sin comillas y Cloud Logging no lo puede analizar ("Unparseable filter",
+el `:` de la hora). Habría roto E2a y E2c. En 3b los filtros van sin comillas internas y sin condición de hora (basta
+la revisión encendida, que no existe antes del encendido). El `gcloud` falso de las pruebas imita ahora esa pérdida.
+
+**Intento 2 (paquete 3b):** B5 = este DCT (commit antes de desplegar); condición previa: `00368-wbs` sirve el 100 %
+con el interruptor apagado y la misma imagen; encender de nuevo solo con `--update-env-vars`. Evidencia en
+`f53_despliegue_21122026\intento2` (la de referencia del paquete 2 y M0 se leen de la carpeta de arriba). Criterios:
+los de 11.8 con el d ajustado de esta sección. Misma regla de parada.
