@@ -939,3 +939,36 @@ es `<li>Chile (todo el territorio)</li>`, en `<li> Chile (entire territory)</li>
   `sondas_f53p_final.jsonl` (3b, con Chile): a-d (d ajustado) y `t_inicio` en las 42.
 - **Regla de parada:** cualquier NO CUMPLE para la prueba: no se aprueba ni se edita nada más y se pasa la salida a
   Claude; si el fallo es del código, `r6x_vuelta_atras.ps1`. Push solo tras C CUMPLE (Yasmani).
+
+### 12.9 Prueba real A/B/C (24/12): CUMPLE. Cierre de R-66, R-67 y R-68 [V]
+Revisión `retail-recommender-00370-wr4`; criterios de 12.6 + 12.8 sin cambios después de medir; push de `1e04a0c`
+hecho por Yasmani.
+- **c4′-0 (calibración):** 9/9 respuestas con `shipping_destination`, Chile/Chili en los 3 idiomas.
+- **A (R-66):** la instancia se había dormido (último ciclo incremental 10,7 h antes); el vigilante esperó 3 min al
+  primer ciclo incremental y entonces dio "AHORA" (02:07:16). `kb_sync_translation_changes_detected` con
+  `158885970229` a las 02:12:04; 1 propuesta (fr, `changes=2`) a las 02:17:02; aprobada 02:21:12. Base de datos: fr
+  versión 3, diff = solo `zones[chili]` (nombre y detalle → null). Chat: fr sin Chili; es y en con Chile. Una
+  traducción editada sola ya llega a la ficha.
+- **B (R-67 con 2):** es 02:57:19 (`notice_wait_s=0`) y en 02:57:50 (`notice_wait_s=24`): 31,3 s de separación en el
+  mismo ciclo; las 2 aprobadas; es y en versión 3 con diff solo de la zona; chat sin Chile en los 3 idiomas; c5′
+  frente a "encendido" del 3b: 12 párrafos comparables, 12 idénticos. [Y] La versión en se editó dos veces en menos de
+  5 s (para quitar una línea vacía): salió una sola propuesta, porque la sincronización toma una foto por ciclo.
+- **C (R-67 peor caso + R-68):** es 03:18:04 (0), en 03:18:35 (24), fr 03:19:06 (21): 31,3 s y 31,3 s; 0 `_skipped`
+  (sin `ya_tratada`); las 3 aprobadas; versión 4 en los 3 idiomas; la huella aprobada es IGUAL a la de la versión 2
+  en es, en y fr: el texto volvió a ser exactamente el mismo, y sin el arreglo de R-68 las tres habrían sido
+  `ya_tratada`. c5′ frente a "final" del 3b: 15 párrafos comparables, 15 idénticos. Llegaron los 3 emails (Yasmani
+  aprobó las 3 desde sus enlaces): el email perdido del 3b (11.10) no se repite.
+- **Estado final** (base de datos): envíos es/en/fr versión 4 (extractor, con Chile), devoluciones versión 1 (manual)
+  idénticas a M2; 15 filas (aprobada/extractor 3, sustituida/extractor 6, aprobada/manual 3, sustituida/manual 3);
+  0 propuestas pendientes; fichas leídas 6/6 tras cada aprobación.
+- **Observaciones [V]:**
+  1. Latencia edición → email de hasta ~10 min: la sincronización va cada 5 min y el reconciliador tiene su PROPIO
+     temporizador de 300 s (`policy_drafts._loop`), no se lanza al terminar una sincronización (A: detectado
+     02:12:04, propuesto 02:17:02). Backlog **R-69**: lanzar el reconciliador cuando una sincronización termina con
+     páginas cambiadas (como mucho ~5 min).
+  2. El orden de las propuestas lo marca el reconciliador (es, en, fr), no el orden de edición.
+  3. La consola de PowerShell 5.1 muestra los párrafos con caracteres rotos (`├¡` en vez de `í`): Python escribe
+     UTF-8 y la consola lo lee con la página OEM 850. Los ficheros `.jsonl` y `.json` están bien. Backlog: poner
+     `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)` al principio de los scripts.
+- **Siguiente:** 5.4 (auditor diario, con el aviso de propuestas pendientes sin decidir, opción C de 12.2), 5.5, y la
+  migración de modelos antes del 14/01/2027 (empezar como tarde hacia el 03/01).
