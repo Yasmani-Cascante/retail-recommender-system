@@ -884,3 +884,58 @@ duplicados → vuelve al índice de 0004; subida repetible. **Compatibilidad:** 
 - **Regla de parada y vuelta atrás:** cualquier NO CUMPLE para el paquete. T o M2 mal → nada desplegado. V mal o
   la prueba real mal → imagen anterior (`00369-rd9`, compatible con 0005). Push solo tras la prueba real, y lo hace
   Yasmani.
+
+### 12.7 Resultado del paquete pkg1 (23/12): T, M2, S y V CUMPLEN [V]
+- T: 1440 passed, 20 skipped, 1 deselected; commits `3eb8f58` (D1, R-66), `ccec939` (D2, R-67 + R-68), `6754c75`
+  (C, DCT). M2: 0005 con `uq_policy_fichas_extractor_pending`, mismas 9 filas, 6 fichas aprobadas idénticas. S: SMOKE
+  OK; imagen `sha256:f15ba2c87011574e09b58f7608683532be2514155367b3c32a02f461a56f1dd5`, revisión
+  `retail-recommender-00370-wr4` con el 100 %.
+- V: (va) imagen nueva, 69 + 10 variables iguales a `00369-rd9`, /health 200; (vb) 2 consultas de traducciones con
+  `pages_requested=15`, 2 ciclos incrementales con `cursor_advanced=true`, 0 fallos/retenciones, 0 `policy_ficha_*`,
+  3 lecturas de fichas 6/6; (vc) 42 + 42 sin errores, 12 párrafos comparables idénticos, notas iguales, 0 `route=failed`.
+- Observaciones [V]: (1) `hora_despliegue_r6x.txt` guarda el INICIO de `gcloud run services update` (14:56:30); la
+  revisión sirvió a las 14:58:48, así que la espera real fue de unos 11,7 min con la revisión viva; el criterio vb se
+  cumplió con los eventos reales, que es lo que mide. El mensaje final de `r6x_3` aún dice "11 min" (texto viejo,
+  cosmético). (2) Variabilidad del clasificador de temas: N2 (fr) dio `shipping_cost` en r1-r2 y
+  `shipping_destination` en r3; K6 r2 salió sin párrafo de devoluciones. Afecta a c4′ ("al menos 1 por idioma"):
+  por eso se añade la calibración c4′-0 (12.8).
+
+### 12.8 Prueba real A/B/C (paquete E): detalle de criterios (fijado ANTES de ejecutar, 23/12)
+Completa lo escrito en 12.6 sin cambiar su sentido. Revisión `retail-recommender-00370-wr4`; página de envíos
+`158885970229`, devoluciones `158838489397`. Líneas exactas hoy (lectura del Admin API, 23/12) [V]:
+es `<li>Chile (todo el territorio)</li>`, en `<li> Chile (entire territory)</li>`, fr
+`<li>Chili (tout le territoire)</li>` (después de "América Latina" / "Latin America" / "Amérique latine").
+- **Servicio despierto** toda la prueba (`r6e_despierto.ps1`, otra ventana). El vigilante de cada paso espera a ver un
+  `kb_sync_cycle_completed` incremental reciente (como mucho 6 min de antigüedad; si no, espera hasta 11 min a que
+  llegue) y solo entonces dice "AHORA: edita". Ventana: A 12 min desde "AHORA" (como 12.6); B y C 15 min (dos y
+  tres ediciones). Solo cuentan los eventos posteriores a "AHORA".
+- **c4′-0 (calibración, antes de A):** las 3 preguntas de Chile × 3 en el estado actual (con Chile en los 3 idiomas):
+  mismo criterio que c4′ tras C. Si un idioma no da ninguna respuesta con `shipping_destination`, se PARA antes de
+  tocar Shopify y se cambia la pregunta (sin medir nada más).
+- **A:** al menos un `kb_sync_translation_changes_detected` con `158885970229` en `page_ids`; exactamente 1
+  `policy_ficha_proposed` (policy_shipping, fr, `changes=2`); 0 de otra página o idioma; 0
+  `policy_ficha_draft_rejected/_error/_skipped`.
+- **B:** exactamente 2 propuestas (policy_shipping es y en, `changes=2`), separadas al menos 31 s; la segunda con
+  `notice_wait_s` > 0, salvo que lleguen separadas 240 s o más (cada una en su ciclo de sincronización): entonces B no
+  ejercita la espera (se anota) y C debe tener al menos una `notice_wait_s` > 0. Las ediciones en y es se guardan
+  seguidas (menos de 30 s entre una y otra) para que entren en el mismo ciclo; las 3 propuestas reales del 3b llegaron
+  a 9 y 6 s una de otra dentro del mismo ciclo [V].
+- **C:** exactamente 3 propuestas (es, en, fr; `changes=2`), cada una al menos 31 s después de la anterior; 0
+  `_skipped` (incluye `ya_tratada`, R-68); al menos una `notice_wait_s` > 0 entre B y C.
+- **Comprobación de cada paso** (`r6e_2`, desde 330 s después de la última aprobación del paso): aprobaciones = las
+  propuestas del paso (1/2/3), 0 rechazadas, 0 `policy_ficha_review_error`; base de datos:
+  - filas: tras A aprobada/extractor 3, sustituida/extractor 1, aprobada/manual 3, sustituida/manual 3; tras B
+    sustituida/extractor 3; tras C sustituida/extractor 6; nada más (0 propuesta, 0 fallida, 0 rechazada);
+  - las 3 de devoluciones idénticas a M2; envíos: versión +1 solo en los idiomas del paso (A fr 3; B es 3, en 3; C
+    es 4, en 4, fr 4), origen extractor, huella = la de su página; diff de la aprobada nueva = exactamente las 2
+    entradas de la zona (A y B: nombre y detalle → null; C: null → nombre y detalle, como en 11.8);
+  - R-68 ejercitado (informativo): tras C, la huella aprobada de cada idioma es IGUAL a la de la versión 2 (M2), es
+    decir, el texto volvió a ser exactamente el mismo. Si no, R-68 queda probado solo en el laboratorio.
+  - logs: tras la última aprobación al menos una lectura de fichas, todas `rows=6 valid=6`; 0 errores de fichas.
+- **c4′** (cada paso): 9 registros sin errores; en cada respuesta con `shipping_destination` el nombre (Chile / fr
+  Chili) aparece si y solo si ese idioma lo tiene en ese paso (A: es, en sí, fr no; B: ninguno; C: los tres); al menos
+  1 con el destino por idioma; 0 `sin_ficha` o `pagina_cambiada`.
+- **c5′:** tras B, sondas 14 × 3 frente a `sondas_f53p_encendido.jsonl` (3b, sin Chile); tras C, frente a
+  `sondas_f53p_final.jsonl` (3b, con Chile): a-d (d ajustado) y `t_inicio` en las 42.
+- **Regla de parada:** cualquier NO CUMPLE para la prueba: no se aprueba ni se edita nada más y se pasa la salida a
+  Claude; si el fallo es del código, `r6x_vuelta_atras.ps1`. Push solo tras C CUMPLE (Yasmani).
